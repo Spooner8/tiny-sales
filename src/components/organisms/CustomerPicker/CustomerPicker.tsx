@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
+import { formatPhone, phoneMatches } from "../../../lib/phone";
 import { customerAddressLine, customerLabel, customerName } from "../../../types/customer";
 import type { Customer } from "../../../types/customer";
 
@@ -18,22 +19,26 @@ export interface CustomerPickerProps {
 
 function matches(customer: Customer, query: string): boolean {
   const needle = query.trim().toLowerCase();
-  return [
-    customerName(customer),
-    `${customer.lastName} ${customer.firstName}`,
-    customer.company,
-    customer.city,
-    customer.phone,
-    customer.mobile,
-    customer.email,
-  ].some((value) => value?.toLowerCase().includes(needle));
+  return (
+    [
+      customerName(customer),
+      `${customer.lastName} ${customer.firstName}`,
+      customer.company,
+      customer.city,
+      customer.phone,
+      customer.mobile,
+      customer.email,
+    ].some((value) => value?.toLowerCase().includes(needle)) ||
+    [customer.phone, customer.mobile].some((number) => phoneMatches(number, query))
+  );
 }
 
 export function CustomerPicker({ customers, selected, onSelect, onCreateNew, readOnly }: CustomerPickerProps) {
   const [query, setQuery] = useState("");
 
   if (selected) {
-    const contact = [selected.phone, selected.mobile, selected.email].filter(Boolean).join(" · ");
+    const phones = [selected.phone, selected.mobile].filter((n): n is string => Boolean(n));
+    const contact = [...phones.map((n) => formatPhone(n, selected.country)), selected.email].filter(Boolean).join(" · ");
     return (
       <div className="customer-card">
         <div className="customer-card-details">

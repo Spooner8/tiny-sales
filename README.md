@@ -10,6 +10,7 @@ Tiny Sales is made for Switzerland: prices are in CHF, cash amounts are rounded 
 
 - **Checkout:** add articles with a barcode/QR scanner or by search. Supports per-line and whole-sale discounts, works out the change for cash payments by note and coin, and prints receipts in A4 or A5.
 - **Open sales:** leave a started sale open and serve another customer in between. Articles in open sales are reserved, and stock is deducted only when the sale is completed.
+- **Customers:** with their country, the postal code is checked by its format (four digits for CH, LI and AT, five for DE, FR and IT). For Switzerland, Liechtenstein, Germany, Austria, France and Italy, the place is filled in from the postal code as soon as it is typed, and other places sharing that code are offered below the field. A place typed in by hand is never replaced. For other countries, the places of existing customers with the same postal code are offered. Phone numbers typed without spaces are shown formatted for the customer's country (`0791234567` as `079 123 45 67`, `+41791234567` or `0041791234567` as `+41 79 123 45 67`); numbers entered with spaces, slashes or dashes are shown as entered. The search finds a number either way.
 - **Customers and orders:** take orders for customers in advance, with a note per line (e.g. the name to print) and a production status (open, material to order, material ordered, ready for production, produced, delivered). Prices are fixed when a line is added. An order is billed at the checkout (cash, TWINT, card; also via **Auftrag abrechnen** in the checkout) or, when paid by invoice, by issuing an invoice. Billing books the sale, so it shows in the sales history and statistics and deducts the stock; orders don't reserve stock before that. A billed order stays open under **Aufträge** until it is delivered and paid, or fully returned.
 - **Invoices:** a Swiss QR-bill on A4 with the QR payment part (QR reference for a QR-IBAN, creditor reference otherwise). The PDF is created once when the invoice is issued and stored in the database, so it can be opened or saved unchanged at any time later. Invoice numbers have five digits, and the payment reference is built from them. **Rechnungen** lists the invoices with their reference and status and marks overdue ones in the menu. Its search finds a reference as it appears in e-banking, with or without spaces.
 - **Reminders:** an overdue invoice gets a payment reminder, then a first and a second dunning letter, each with a new deadline and a QR payment part for what is still owed, stored as a PDF like the invoice. The next one is possible once the deadline has passed. Deadline and fee per dunning letter are set under **Einstellungen → Belege & Rechnungen**; the payment reminder is free. Fees aren't booked as revenue.
@@ -18,7 +19,7 @@ Tiny Sales is made for Switzerland: prices are in CHF, cash amounts are rounded 
 - **Excel import:** under **Einstellungen → Daten**, articles and customers can be exported to an Excel file (`.xlsx`), which also serves as the template, edited in Excel or LibreOffice and imported again (`.xlsx` or `.ods`), also for changing many entries at once. Before anything is written, the app shows all changes; a file with an error isn't imported at all. Nothing is ever deleted. Each row is one article with its own number and stock. Product subgroups are assigned by the IDs listed on a sheet of the article file.
 - **Labels:** print QR code labels on configurable label sheets.
 - **Statistics:** revenue by day, product group and article.
-- **Settings:** four tabs. **Firma**: company details and logo. **Belege & Rechnungen**: receipt paper size and texts, VAT rate, IBAN, payment terms and dunning fee. **Daten**: Excel import and export, backup and restore, choice of database. **System**: colour (red, orange, yellow, green, turquoise, blue, violet or magenta; blue by default), light and dark themes, updates and a test mode with a separate database. Colour and theme are saved per computer. The colour also applies to the printed receipt and to the icon in the title bar and taskbar while the app runs; the installed shortcuts keep the blue app icon.
+- **Settings:** four tabs. **Firma**: company details and logo. **Belege & Rechnungen**: receipt paper size and texts, VAT rate, IBAN, payment terms and dunning fee. **Daten**: Excel import and export, backup and restore, choice of database. **System**: data sources, colour (red, orange, yellow, green, turquoise, blue, violet or magenta; blue by default), light and dark themes, updates and a test mode with a separate database. Colour and theme are saved per computer. The colour also applies to the printed receipt and to the icon in the title bar and taskbar while the app runs; the installed shortcuts keep the blue app icon.
 - **Updates:** the app updates itself from GitHub releases and backs up the database before its schema changes.
 
 ## Getting started
@@ -43,6 +44,10 @@ Run the backend tests:
 cd src-tauri
 cargo test
 ```
+
+### Postal code data
+
+The places for postal codes come from [GeoNames](https://www.geonames.org/) (CC BY 4.0) and are stored in `src/data/postalCodes/<country>.json`, one file per country, loaded only when needed. `npm run postal-codes:update` downloads the current data and rewrites these files. It leaves out French CEDEX codes, German codes of companies and authorities, and post office numbers such as "Bern 1". To add a country, add its code to `COUNTRIES` in `scripts/update-postal-codes.mjs` and update the README and the note under **Einstellungen → System**.
 
 ### Tech stack
 
@@ -100,4 +105,4 @@ Local release builds (`npm run tauri build`) also sign the updater artifacts, so
 
 Licensed under the [Apache License 2.0](LICENSE). See also [NOTICE](NOTICE).
 
-Bundled libraries and fonts keep their own licenses; for example, the Montserrat font is licensed under the SIL Open Font License 1.1.
+Bundled libraries and fonts keep their own licenses; for example, the Montserrat font is licensed under the SIL Open Font License 1.1. The postal code data comes from [GeoNames](https://www.geonames.org/) and is licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).

@@ -94,6 +94,14 @@ export function SystemSettings() {
         </div>
         {setTestMode.error && <p className="field-error">{setTestMode.error.message}</p>}
       </div>
+
+      <div className="settings-section">
+        <h2>Datenquellen</h2>
+        <p className="muted">
+          Orte zu Postleitzahlen (Schweiz, Liechtenstein, Deutschland, Österreich, Frankreich, Italien): GeoNames
+          (www.geonames.org), Lizenz CC BY 4.0 (creativecommons.org/licenses/by/4.0).
+        </p>
+      </div>
     </>
   );
 }

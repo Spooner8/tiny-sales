@@ -487,6 +487,15 @@
   grid-column: 1 / -1;
 }
 
+/* Places for the postal code, below the place field. */
+.place-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 /* Checkboxes next to a field: lined up with its input, below the label. */
 .form-grid-checkboxes {
   display: flex;
