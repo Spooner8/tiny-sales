@@ -9,5 +9,10 @@ This product bundles third-party software, each under its own license:
   permissive licenses (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0) or
   MPL-2.0; see each package for its license text.
 
+This product includes postal code data (src/data/postalCodes) from GeoNames
+(https://www.geonames.org/), licensed under Creative Commons Attribution 4.0
+(https://creativecommons.org/licenses/by/4.0/). The data was filtered and
+reformatted by scripts/update-postal-codes.mjs.
+
 Company names, logos and other details entered by users in the app are not
 part of this project and are not covered by its license.

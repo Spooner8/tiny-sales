@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 
 import { Button } from "../../atoms/Button";
@@ -14,6 +14,8 @@ import {
   isValidPhone,
   postalCodeError,
 } from "../../../lib/customerChecks";
+import { placesForPostalCode } from "../../../lib/postalCodes";
+import { usePostalCodePlacesQuery } from "../../../hooks/usePostalCodes";
 import { COUNTRIES, GENDER_LABELS, GENDERS } from "../../../types/customer";
 import type { Customer, Gender, NewCustomer } from "../../../types/customer";
 
@@ -72,6 +74,9 @@ function emptyToNull(value: string): string | null {
   return value.trim() ? value.trim() : null;
 }
 
+/** With more, typing the place is quicker than finding it among the buttons. */
+const MAX_PLACE_SUGGESTIONS = 8;
+
 const PHONE_ERROR = "Ungültige Nummer, z.B. 079 123 45 67 oder +41 79 123 45 67";
 
 export function CustomerForm({ initial, customers, submitting, errorMessage, onSubmit, onCancel }: CustomerFormProps) {
@@ -84,10 +89,24 @@ export function CustomerForm({ initial, customers, submitting, errorMessage, onS
   const [country, setCountry] = useState(initial?.country ?? "CH");
   const [active, setActive] = useState(initial?.active ?? true);
   const [errors, setErrors] = useState<Partial<Record<TextKey, string>>>({});
+  // A place typed in by hand is never replaced; an empty field is filled in
+  // from the postal code and follows it while it is being typed.
+  const [cityTyped, setCityTyped] = useState(() => Boolean(initial?.city?.trim()));
+
+  const { data: postalCodePlaces } = usePostalCodePlacesQuery(country);
+  const places = placesForPostalCode(postalCodePlaces, customers, country, values.postalCode);
+  const likeliestPlace = places[0] ?? "";
+  const otherPlaces = places.filter((place) => place !== values.city.trim()).slice(0, MAX_PLACE_SUGGESTIONS);
+
+  useEffect(() => {
+    if (cityTyped) return;
+    setValues((prev) => (prev.city === likeliestPlace ? prev : { ...prev, city: likeliestPlace }));
+  }, [cityTyped, likeliestPlace]);
 
   function update(key: TextKey, value: string) {
     setValues((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => ({ ...prev, [key]: undefined }));
+    if (key === "city") setCityTyped(value.trim() !== "");
   }
 
   // Shown as soon as the names match, so the additional info can be
@@ -178,6 +197,16 @@ export function CustomerForm({ initial, customers, submitting, errorMessage, onS
                   />
                 )}
               </FormField>
+              {field.key === "city" && otherPlaces.length > 0 && (
+                <div className="place-suggestions">
+                  <span className="muted">Andere Orte mit dieser PLZ:</span>
+                  {otherPlaces.map((place) => (
+                    <Button key={place} type="button" variant="secondary" size="sm" onClick={() => update("city", place)}>
+                      {place}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
             {field.key === "email" && (
               <FormField label="Geschlecht (für die Anrede)" htmlFor="customer-gender">

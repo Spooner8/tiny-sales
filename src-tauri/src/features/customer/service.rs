@@ -160,8 +160,8 @@ fn is_valid_postal_code(country: &str, code: &str) -> bool {
 
 fn postal_code_error(country: &str) -> String {
     match country {
-        "CH" | "LI" | "AT" => format!("PLZ für {country}: 4 Ziffern, z.B. 8000"),
-        "DE" | "FR" | "IT" => format!("PLZ für {country}: 5 Ziffern, z.B. 10115"),
+        "CH" | "LI" | "AT" => format!("PLZ für {country}: 4 Ziffern, z.B. 8000. Ist das Land richtig?"),
+        "DE" | "FR" | "IT" => format!("PLZ für {country}: 5 Ziffern, z.B. 10115. Ist das Land richtig?"),
         _ => "PLZ: höchstens 16 Zeichen".into(),
     }
 }

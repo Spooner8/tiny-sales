@@ -1,9 +1,11 @@
 import { createColumnHelper } from "@tanstack/react-table";
+import type { FilterFn } from "@tanstack/react-table";
 import type { ReactNode } from "react";
 
 import { Badge } from "../../atoms/Badge";
 import { Button } from "../../atoms/Button";
 import { FilterableTable } from "../FilterableTable";
+import { formatPhone, phoneMatches } from "../../../lib/phone";
 import { countryName } from "../../../types/customer";
 import type { Customer } from "../../../types/customer";
 
@@ -19,6 +21,15 @@ const columnHelper = createColumnHelper<Customer>();
 
 const STATUS_ACTIVE = "Aktiv";
 const STATUS_INACTIVE = "Inaktiv";
+
+const PHONE_COLUMN = "phone";
+
+/** The plain text search, and phone numbers also with their spaces set differently. */
+const searchCustomers: FilterFn<Customer> = (row, columnId, query: string) =>
+  String(row.getValue(columnId) ?? "")
+    .toLowerCase()
+    .includes(query.toLowerCase()) ||
+  (columnId === PHONE_COLUMN && [row.original.phone, row.original.mobile].some((n) => phoneMatches(n, query)));
 
 export function CustomerTable({ customers, onEdit, onDeactivate, toolbar }: CustomerTableProps) {
   const columns = [
@@ -59,12 +70,19 @@ export function CustomerTable({ customers, onEdit, onDeactivate, toolbar }: Cust
       header: "Land",
       meta: { filterable: true },
     }),
-    columnHelper.accessor((c) => [c.phone, c.mobile].filter(Boolean).join(" / "), {
-      id: "phone",
-      header: "Telefon / Mobil",
-      cell: ({ getValue }) => getValue() || "–",
-      meta: { searchable: true },
-    }),
+    columnHelper.accessor(
+      (c) =>
+        [c.phone, c.mobile]
+          .filter((n): n is string => Boolean(n))
+          .map((n) => formatPhone(n, c.country))
+          .join(" / "),
+      {
+        id: PHONE_COLUMN,
+        header: "Telefon / Mobil",
+        cell: ({ getValue }) => getValue() || "–",
+        meta: { searchable: true },
+      },
+    ),
     columnHelper.accessor((c) => c.email ?? "", {
       id: "email",
       header: "E-Mail",
@@ -105,6 +123,7 @@ export function CustomerTable({ customers, onEdit, onDeactivate, toolbar }: Cust
       columns={columns}
       searchPlaceholder="Kunden suchen (Name, Firma, Adresse, PLZ, Ort, Telefon, E-Mail...)"
       toolbar={toolbar}
+      searchFn={searchCustomers}
     />
   );
 }
