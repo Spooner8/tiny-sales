@@ -34,8 +34,8 @@ export function isValidPhone(number: string): boolean {
  */
 export function postalCodeError(country: string, code: string): string | null {
   const digits = (count: number) => new RegExp(`^\\d{${count}}$`).test(code);
-  if (["CH", "LI", "AT"].includes(country)) return digits(4) ? null : `PLZ für ${country}: 4 Ziffern, z.B. 8000`;
-  if (["DE", "FR", "IT"].includes(country)) return digits(5) ? null : `PLZ für ${country}: 5 Ziffern, z.B. 10115`;
+  if (["CH", "LI", "AT"].includes(country)) return digits(4) ? null : `PLZ für ${country}: 4 Ziffern, z.B. 8000. Ist das Land richtig?`;
+  if (["DE", "FR", "IT"].includes(country)) return digits(5) ? null : `PLZ für ${country}: 5 Ziffern, z.B. 10115. Ist das Land richtig?`;
   return code.length <= 16 ? null : "PLZ: höchstens 16 Zeichen";
 }
 
