@@ -14,6 +14,8 @@ export interface ArticleTableProps {
   productGroups: ProductGroup[];
   productSubgroups: ProductSubgroup[];
   onEdit: (article: Article) => void;
+  /** Opens "Varianten erstellen" with this article as the source. */
+  onCreateVariants: (article: Article) => void;
   onDeactivate: (id: number) => void;
   /** Quantity per article id held by open sales at the checkout. */
   reserved?: Map<number, number>;
@@ -33,6 +35,7 @@ export function ArticleTable({
   productGroups,
   productSubgroups,
   onEdit,
+  onCreateVariants,
   onDeactivate,
   reserved,
   toolbar,
@@ -56,6 +59,14 @@ export function ArticleTable({
     columnHelper.accessor("name", {
       header: "Name",
       meta: { searchable: true, filterable: true, className: "col-name" },
+    }),
+    // The Stammartikel's number tells the products apart and finds the origin.
+    columnHelper.accessor((a) => (a.variantBaseName ? `${a.variantBaseName} (${a.variantOriginCode})` : ""), {
+      id: "variantGroup",
+      header: "Variante von",
+      cell: ({ getValue }) => getValue() || "–",
+      // Filtering by it lists all variants of one product.
+      meta: { searchable: true, filterable: true },
     }),
     columnHelper.accessor(groupName, {
       id: "productGroup",
@@ -125,6 +136,9 @@ export function ArticleTable({
           <Button variant="secondary" size="sm" onClick={() => onEdit(row.original)}>
             Bearbeiten
           </Button>
+          <Button variant="secondary" size="sm" onClick={() => onCreateVariants(row.original)}>
+            Varianten
+          </Button>
           {row.original.active && (
             <Button variant="danger" size="sm" onClick={() => onDeactivate(row.original.id)}>
               Deaktivieren
@@ -139,7 +153,7 @@ export function ArticleTable({
     <FilterableTable
       data={articles}
       columns={columns}
-      searchPlaceholder="Artikel suchen (Name, Art-Nr., Interne Nr., Warengruppe...)"
+      searchPlaceholder="Artikel suchen (Name, Art-Nr., Interne Nr., Warengruppe...; * als Platzhalter)"
       toolbar={toolbar}
     />
   );

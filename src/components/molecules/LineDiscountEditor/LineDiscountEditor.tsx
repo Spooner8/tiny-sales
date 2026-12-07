@@ -14,18 +14,23 @@ const KIND_OPTIONS: { value: LineDiscountDraft["kind"]; label: string }[] = [
   { value: "amount", label: "CHF" },
 ];
 
-/** Compact per-line discount input: percent off or an amount off per unit (CHF). */
+/**
+ * Compact per-line discount input: percent off or an amount off per unit
+ * (CHF). A price typed over the article's (see LinePriceInput) replaces it,
+ * so it then shows "–".
+ */
 export function LineDiscountEditor({ draft, error, onChange }: LineDiscountEditorProps) {
+  const kind = draft.kind === "price" ? "none" : draft.kind;
   return (
     <div className="line-discount-editor">
       <div className="line-discount-editor-row">
         <Select
-          value={draft.kind}
+          value={kind}
           onValueChange={(value) => onChange({ kind: value as LineDiscountDraft["kind"], input: "" })}
           options={KIND_OPTIONS}
           className="line-discount-kind"
         />
-        {draft.kind !== "none" && (
+        {kind !== "none" && (
           <Input
             type="text"
             inputMode="decimal"
@@ -37,7 +42,7 @@ export function LineDiscountEditor({ draft, error, onChange }: LineDiscountEdito
           />
         )}
       </div>
-      {error && <span className="field-error">{error}</span>}
+      {kind !== "none" && error && <span className="field-error">{error}</span>}
     </div>
   );
 }

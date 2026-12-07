@@ -9,12 +9,15 @@ export interface CheckboxProps {
   onCheckedChange: (checked: boolean) => void;
   disabled?: boolean;
   className?: string;
+  /** For a checkbox without a visible label, e.g. in a table row. */
+  "aria-label"?: string;
 }
 
-export function Checkbox({ id, checked, onCheckedChange, disabled, className }: CheckboxProps) {
+export function Checkbox({ id, checked, onCheckedChange, disabled, className, "aria-label": ariaLabel }: CheckboxProps) {
   return (
     <BaseCheckbox.Root
       id={id}
+      aria-label={ariaLabel}
       checked={checked}
       onCheckedChange={(value) => onCheckedChange(value)}
       disabled={disabled}

@@ -1,6 +1,7 @@
 import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
 import { LineDiscountEditor } from "../../molecules/LineDiscountEditor";
+import { LinePriceInput } from "../../molecules/LinePriceInput";
 import { PriceTag } from "../../molecules/PriceTag";
 import { formatChf } from "../../../lib/money/change";
 import type { LineDiscountDraft } from "../../../lib/money/discount";
@@ -38,6 +39,11 @@ export interface OrderItemsTableProps {
   onChangeDiscount?: (key: string, draft: LineDiscountDraft) => void;
   onChangeNote?: (key: string, note: string) => void;
   onRemove?: (key: string) => void;
+  /**
+   * Current stock per article id, shown with each line for information:
+   * orders don't reserve or deduct stock before they are completed.
+   */
+  stockByArticle?: Map<number, number>;
 }
 
 export function OrderItemsTable({
@@ -46,6 +52,7 @@ export function OrderItemsTable({
   onChangeDiscount,
   onChangeNote,
   onRemove,
+  stockByArticle,
 }: OrderItemsTableProps) {
   const editable = onChangeQuantity !== undefined;
   const subtotalCents = lines.reduce((sum, line) => sum + line.unitPriceCents * line.quantity, 0);
@@ -76,6 +83,9 @@ export function OrderItemsTable({
               <td className="col-name">
                 {line.articleName}
                 {line.articleInternalNumber && <span className="muted"> ({line.articleInternalNumber})</span>}
+                {stockByArticle?.has(line.articleId) && (
+                  <span className="cart-stock-hint">Bestand: {stockByArticle.get(line.articleId)}</span>
+                )}
               </td>
               <td className="order-items-note">
                 {onChangeNote ? (
@@ -90,11 +100,22 @@ export function OrderItemsTable({
                 )}
               </td>
               <td>
-                <PriceTag
-                  listPriceCents={line.listPriceCents}
-                  salePriceCents={line.unitPriceCents}
-                  discountPercent={line.discount ? undefined : line.articleDiscountPercent}
-                />
+                {onChangeDiscount ? (
+                  <LinePriceInput
+                    listPriceCents={line.listPriceCents}
+                    unitPriceCents={line.unitPriceCents}
+                    articleDiscountPercent={line.articleDiscountPercent}
+                    draft={line.discountDraft}
+                    error={line.discountError}
+                    onChange={(draft) => onChangeDiscount(line.key, draft)}
+                  />
+                ) : (
+                  <PriceTag
+                    listPriceCents={line.listPriceCents}
+                    salePriceCents={line.unitPriceCents}
+                    discountPercent={line.discount ? undefined : line.articleDiscountPercent}
+                  />
+                )}
               </td>
               {editable ? (
                 <td>
@@ -156,5 +177,6 @@ export function OrderItemsTable({
 }
 
 function discountLabel(line: OrderLine): string {
+  if (line.discountDraft.kind === "price") return "Preis angepasst";
   return line.discountDraft.kind === "percent" ? `−${line.discountDraft.input} %` : `−${line.discountDraft.input} CHF`;
 }

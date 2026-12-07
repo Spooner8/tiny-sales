@@ -4,6 +4,7 @@ import {
   ClipboardList,
   FileText,
   FolderTree,
+  Layers,
   LayoutTemplate,
   Package,
   PanelLeftClose,
@@ -46,6 +47,7 @@ const PRIMARY_ITEMS: NavItem[] = [
 const SECONDARY_ITEMS: NavItem[] = [
   { to: "/product-groups", label: "Warengruppen", exact: false, icon: FolderTree },
   { to: "/product-subgroups", label: "Warenuntergruppen", exact: false, icon: Tags },
+  { to: "/option-groups", label: "Variantengruppen", exact: false, icon: Layers },
   { to: "/labels", label: "Etiketten", exact: false, icon: QrCode },
   { to: "/label-templates", label: "Etiketten-Vorlagen", exact: false, icon: LayoutTemplate },
   { to: "/settings", label: "Einstellungen", exact: false, icon: Settings },

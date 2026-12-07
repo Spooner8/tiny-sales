@@ -1,5 +1,6 @@
-//! Reading and writing the Excel files of the import. The columns are found
-//! by their headers, so their order in the file doesn't matter.
+//! Reading and writing the Excel files of the import. An imported file must
+//! keep the layout of the exported template exactly: a file of a different
+//! layout could otherwise be taken over with its values in the wrong fields.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -29,10 +30,64 @@ impl SheetRow {
     }
 }
 
-/// Reads the rows of a sheet. All `headers` must be there: a column deleted
-/// by mistake must not empty that field in every row. Other columns are
-/// ignored, and so are rows without anything in the given columns.
-pub fn read_sheet(path: &Path, sheet: &str, headers: &[&str]) -> Result<Vec<SheetRow>, AppError> {
+/// Reads the rows of a sheet. Its header row must be exactly `template`,
+/// the columns of the exported file: starting in A1, same names, same order,
+/// none missing and none added, and no values outside these columns.
+/// `computed` columns are part of the template but only show something
+/// (e.g. a formula) and aren't read. Rows without anything in the other
+/// columns are skipped.
+pub fn read_sheet(
+    path: &Path,
+    sheet: &str,
+    template: &[&str],
+    computed: &[&str],
+) -> Result<Vec<SheetRow>, AppError> {
+    let mut workbook = open_workbook_auto(path).map_err(|err| {
+        AppError::Validation(format!(
+            "Die Datei konnte nicht gelesen werden ({err}). Ist sie vielleicht noch in Excel oder LibreOffice geöffnet?"
+        ))
+    })?;
+    let range = workbook.worksheet_range(sheet).map_err(|_| {
+        not_the_template(format!("Das Tabellenblatt «{sheet}» fehlt."))
+    })?;
+    let (first_row, first_column) = range.start().unwrap_or((0, 0));
+    if (first_row, first_column) != (0, 0) {
+        return Err(not_the_template(format!(
+            "Im Tabellenblatt «{sheet}» beginnt die Tabelle nicht in Zelle A1."
+        )));
+    }
+
+    let mut rows = range.rows();
+    let file_headers: Vec<String> = rows.next().unwrap_or_default().iter().map(cell_text).collect();
+    check_headers(sheet, &file_headers, template)?;
+
+    let mut result = Vec::new();
+    for (index, row) in rows.enumerate() {
+        // +1 for the header row, +1 because Excel counts from 1.
+        let number = index as u32 + 2;
+        if let Some(column) = row.iter().skip(template.len()).position(|cell| !cell_text(cell).is_empty()) {
+            return Err(not_the_template(format!(
+                "Zeile {number} hat einen Wert in Spalte {}, die nicht zur Vorlage gehört.",
+                column_letter(template.len() + column)
+            )));
+        }
+        let cells: HashMap<String, String> = template
+            .iter()
+            .zip(row)
+            .filter(|(header, _)| !computed.contains(header))
+            .map(|(header, cell)| (header.to_string(), cell_text(cell)))
+            .filter(|(_, text)| !text.is_empty())
+            .collect();
+        if !cells.is_empty() {
+            result.push(SheetRow { number, cells });
+        }
+    }
+    Ok(result)
+}
+
+/// The header row of a sheet, e.g. to see how many repeated columns a file
+/// has before reading it with `read_sheet`.
+pub fn read_headers(path: &Path, sheet: &str) -> Result<Vec<String>, AppError> {
     let mut workbook = open_workbook_auto(path).map_err(|err| {
         AppError::Validation(format!(
             "Die Datei konnte nicht gelesen werden ({err}). Ist sie vielleicht noch in Excel oder LibreOffice geöffnet?"
@@ -40,34 +95,46 @@ pub fn read_sheet(path: &Path, sheet: &str, headers: &[&str]) -> Result<Vec<Shee
     })?;
     let range = workbook
         .worksheet_range(sheet)
-        .map_err(|_| AppError::Validation(format!("Das Tabellenblatt «{sheet}» fehlt in der Datei")))?;
-    let first_row = range.start().map_or(0, |(row, _)| row);
+        .map_err(|_| not_the_template(format!("Das Tabellenblatt «{sheet}» fehlt.")))?;
+    Ok(range.rows().next().unwrap_or_default().iter().map(cell_text).collect())
+}
 
-    let mut rows = range.rows();
-    let file_headers: Vec<String> = rows.next().unwrap_or_default().iter().map(cell_text).collect();
-    let missing: Vec<&str> = headers.iter().copied().filter(|h| !file_headers.iter().any(|f| f == h)).collect();
-    if !missing.is_empty() {
-        return Err(AppError::Validation(format!(
-            "Im Tabellenblatt «{sheet}» fehlen die Spalten: {}",
-            missing.join(", ")
-        )));
-    }
-
-    let mut result = Vec::new();
-    for (index, row) in rows.enumerate() {
-        let cells: HashMap<String, String> = file_headers
-            .iter()
-            .zip(row)
-            .filter(|(header, _)| headers.contains(&header.as_str()))
-            .map(|(header, cell)| (header.clone(), cell_text(cell)))
-            .filter(|(_, text)| !text.is_empty())
-            .collect();
-        if !cells.is_empty() {
-            // +1 for the header row, +1 because Excel counts from 1.
-            result.push(SheetRow { number: first_row + index as u32 + 2, cells });
+fn check_headers(sheet: &str, file_headers: &[String], template: &[&str]) -> Result<(), AppError> {
+    let columns = file_headers.len().max(template.len());
+    for column in 0..columns {
+        let found = file_headers.get(column).map_or("", String::as_str);
+        let expected = template.get(column).copied().unwrap_or("");
+        if found == expected {
+            continue;
         }
+        let letter = column_letter(column);
+        let problem = match (found.is_empty(), expected.is_empty()) {
+            (true, false) => format!("In Spalte {letter} fehlt die Überschrift «{expected}»."),
+            (false, true) => format!("Spalte {letter} «{found}» gehört nicht zur Vorlage."),
+            _ => format!("Spalte {letter} heisst «{found}», erwartet wird «{expected}»."),
+        };
+        return Err(not_the_template(format!("Tabellenblatt «{sheet}»: {problem}")));
     }
-    Ok(result)
+    Ok(())
+}
+
+fn not_the_template(problem: String) -> AppError {
+    AppError::Validation(format!(
+        "Die Datei entspricht nicht der Exportvorlage, es wurde nichts übernommen. {problem} \
+         Bitte eine aus dem Programm exportierte Datei verwenden und keine Spalten umbenennen, verschieben, löschen oder hinzufügen."
+    ))
+}
+
+/// Column name as Excel shows it: 0 → A, 25 → Z, 26 → AA.
+pub fn column_letter(index: usize) -> String {
+    let mut index = index + 1;
+    let mut letters = Vec::new();
+    while index > 0 {
+        let rest = (index - 1) % 26;
+        letters.push((b'A' + rest as u8) as char);
+        index = (index - 1) / 26;
+    }
+    letters.iter().rev().collect()
 }
 
 fn cell_text(cell: &Data) -> String {
@@ -186,6 +253,38 @@ pub mod tests {
         workbook.save(path).unwrap();
     }
 
+    fn read(path: &Path, headers: &[&str], rows: &[Vec<&str>]) -> Result<Vec<SheetRow>, AppError> {
+        write_test_file(path, "Blatt", headers, rows);
+        read_sheet(path, "Blatt", &["A", "B", "C"], &["C"])
+    }
+
+    #[test]
+    fn only_the_exact_template_is_read() {
+        let dir = std::env::temp_dir().join(format!("tiny-sales-test-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("datei.xlsx");
+
+        let rows = read(&path, &["A", "B", "C"], &[vec!["1", "", "3"], vec!["", "", "nur berechnet"], vec!["", "2"]]).unwrap();
+        assert_eq!(rows.iter().map(|r| r.number).collect::<Vec<_>>(), vec![2, 4]);
+        assert_eq!((rows[0].text("A"), rows[0].text("B"), rows[0].text("C")), ("1", "", ""));
+
+        for (headers, rows, problem) in [
+            (vec!["A", "C", "B"], vec![], "Spalte B heisst «C», erwartet wird «B»"),
+            (vec!["A", "B"], vec![], "In Spalte C fehlt die Überschrift «C»"),
+            (vec!["A", "B", "C", "D"], vec![], "Spalte D «D» gehört nicht zur Vorlage"),
+            (vec!["A", "B", "C"], vec![vec!["1", "2", "3", "", "x"]], "Zeile 2 hat einen Wert in Spalte E"),
+            (vec!["", "A", "B", "C"], vec![], "beginnt die Tabelle nicht in Zelle A1"),
+        ] {
+            let err = read(&path, &headers, &rows).unwrap_err().to_string();
+            assert!(err.contains(problem), "{headers:?}: {err}");
+            assert!(err.contains("entspricht nicht der Exportvorlage"), "{err}");
+        }
+        write_test_file(&path, "Anderes", &["A", "B", "C"], &[]);
+        assert!(read_sheet(&path, "Blatt", &["A", "B", "C"], &[]).unwrap_err().to_string().contains("«Blatt» fehlt"));
+        assert_eq!(column_letter(27), "AB");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn parses_amounts() {
         assert_eq!(parse_chf("12.50"), Some(1250));
@@ -216,17 +315,12 @@ pub mod tests {
         let sheet = workbook.add_worksheet();
         sheet.set_name("Test").unwrap();
         sheet.write_string(0, 0, "PLZ").unwrap();
-        sheet.write_string(0, 1, "Andere").unwrap();
         sheet.write_number(1, 0, 8000.0).unwrap();
-        // Nothing in a known column: a row with only a helper formula.
-        sheet.write_string(2, 1, "Hilfsspalte").unwrap();
         sheet.write_string(3, 0, " 3000 ").unwrap();
         workbook.save(&path).unwrap();
 
-        let rows = read_sheet(&path, "Test", &["PLZ"]).unwrap();
+        let rows = read_sheet(&path, "Test", &["PLZ"], &[]).unwrap();
         assert_eq!(rows.iter().map(|r| (r.number, r.text("PLZ"))).collect::<Vec<_>>(), vec![(2, "8000"), (4, "3000")]);
-        assert!(read_sheet(&path, "Test", &["PLZ", "Ort"]).unwrap_err().to_string().contains("Ort"));
-        assert!(read_sheet(&path, "Anderes", &["PLZ"]).unwrap_err().to_string().contains("Anderes"));
         let _ = std::fs::remove_file(&path);
     }
 }

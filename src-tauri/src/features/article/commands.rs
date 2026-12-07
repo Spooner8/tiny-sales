@@ -3,7 +3,7 @@ use tauri::State;
 use crate::error::AppError;
 use crate::state::AppState;
 
-use super::model::{Article, NewArticle, UpdateArticle};
+use super::model::{Article, NewArticle, NewArticleVariants, UpdateArticle};
 use super::service::ArticleService;
 
 #[tauri::command]
@@ -34,4 +34,13 @@ pub async fn update_article(
 pub async fn deactivate_article(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
     let pool = state.pool().await?;
     ArticleService::deactivate(&pool, id).await
+}
+
+#[tauri::command]
+pub async fn create_article_variants(
+    state: State<'_, AppState>,
+    input: NewArticleVariants,
+) -> Result<Vec<Article>, AppError> {
+    let pool = state.pool().await?;
+    ArticleService::create_variants(&pool, input).await
 }

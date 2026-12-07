@@ -81,10 +81,14 @@ werden durch den Inhalt des Backups ersetzt.
         <h2>Excel-Import und -Export</h2>
         <p className="muted">
           Der Export enthält alle bestehenden Einträge und dient auch als Vorlage. Die Datei kann in Excel oder LibreOffice
-          bearbeitet und wieder importiert werden. Vor dem Import werden alle Änderungen angezeigt, gelöscht wird nie etwas.
+          bearbeitet und wieder importiert werden. Importiert wird nur eine Datei, die genau der Exportvorlage entspricht:
+          gleiche Tabellenblätter und Spalten in gleicher Reihenfolge. Einzige Ausnahme: In der Artikel-Datei dürfen am
+          Ende weitere Options-Spalten («Option 4» usw.) angehängt werden. Vor dem Import werden alle Änderungen angezeigt,
+          gelöscht wird nie etwas.
         </p>
         <ExcelExchange kind="articles" />
         <ExcelExchange kind="customers" />
+        <ExcelExchange kind="optionGroups" />
       </div>
 
       <div className="settings-section">
