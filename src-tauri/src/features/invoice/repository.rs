@@ -6,7 +6,7 @@ use super::model::{Invoice, InvoiceOverviewRecord, InvoiceReminder};
 
 const SELECT_OVERVIEW: &str = "
     SELECT invoice.id as id, invoice.sale_id as sale_id, customer_order.id as order_id,
-           customer.first_name || ' ' || customer.last_name as customer_name, customer.company as customer_company,
+           TRIM(customer.first_name || ' ' || customer.last_name) as customer_name, customer.company as customer_company,
            customer_order.status as order_status, invoice.created_at as created_at, invoice.due_date as due_date,
            invoice.paid_on as paid_on, sale.total_cents as total_cents,
            (SELECT COALESCE(SUM(total_refund_cents), 0) FROM sale_return WHERE sale_return.sale_id = invoice.sale_id) as refunded_cents,

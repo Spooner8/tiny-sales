@@ -102,7 +102,7 @@ const SALE_ORDER_JOINS: &str = "
     LEFT JOIN invoice ON invoice.sale_id = sale.id";
 
 pub const CUSTOMER_NAME_SQL: &str =
-    "CASE WHEN customer.id IS NULL THEN NULL ELSE customer.first_name || ' ' || customer.last_name END";
+    "CASE WHEN customer.id IS NULL THEN NULL ELSE TRIM(customer.first_name || ' ' || customer.last_name) END";
 
 pub struct SaleRepository;
 

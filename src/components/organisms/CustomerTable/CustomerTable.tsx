@@ -41,10 +41,12 @@ export function CustomerTable({ customers, onEdit, onDeactivate, toolbar }: Cust
     }),
     columnHelper.accessor("lastName", {
       header: "Nachname",
+      cell: ({ getValue }) => getValue() || "–",
       meta: { searchable: true, className: "col-name" },
     }),
     columnHelper.accessor("firstName", {
       header: "Vorname",
+      cell: ({ getValue }) => getValue() || "–",
       meta: { searchable: true },
     }),
     columnHelper.accessor((c) => c.street ?? "", {

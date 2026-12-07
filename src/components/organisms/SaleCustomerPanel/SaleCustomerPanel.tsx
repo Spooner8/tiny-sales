@@ -41,7 +41,7 @@ export function SaleCustomerPanel({ sale, customers, busy, errorMessage, onAssig
         </>
       ) : (
         <div className="form-actions">
-          {sale.customerName ? (
+          {sale.customerName !== null ? (
             <>
               <span>
                 Kunde: <strong>{customerLabel(sale.customerName, sale.customerCompany)}</strong>

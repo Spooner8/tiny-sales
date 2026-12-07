@@ -54,7 +54,7 @@ export function SalesTable({ entries, selectedId, onSelect, toolbar }: SalesTabl
       header: "Beleg-Nr.",
       meta: { searchable: true, filterable: true },
     }),
-    columnHelper.accessor((sale) => (sale.customerName ? customerLabel(sale.customerName, sale.customerCompany) : ""), {
+    columnHelper.accessor((sale) => (sale.customerName !== null ? customerLabel(sale.customerName, sale.customerCompany) : ""), {
       id: "customer",
       header: "Kunde",
       cell: ({ getValue }) => getValue() || "–",

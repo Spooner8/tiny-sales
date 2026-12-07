@@ -1475,6 +1475,11 @@
   color: var(--receipt-muted);
 }
 
+/* Company and name of the customer, each on a line of its own. */
+.receipt-customer-line {
+  display: block;
+}
+
 .receipt-items {
   width: 100%;
   border-collapse: collapse;

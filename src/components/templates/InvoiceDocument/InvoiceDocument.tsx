@@ -8,7 +8,14 @@ import { paginateInvoice } from "../../../lib/invoiceLayout";
 import type { InvoiceMeasurements, InvoicePageLayout } from "../../../lib/invoiceLayout";
 import { formatChf } from "../../../lib/money/change";
 import { documentAssetsLoaded } from "../../../lib/printPage";
-import { customerSalutation, lineDiscountNote, saleDiscountLabel, vatLabel } from "../../../lib/saleText";
+import {
+  byAddressForm,
+  closingLines,
+  customerSalutation,
+  lineDiscountNote,
+  saleDiscountLabel,
+  vatLabel,
+} from "../../../lib/saleText";
 import type { CompanyProfile } from "../../../types/companyProfile";
 import { formatInvoiceNumber } from "../../../types/invoice";
 import type { InvoiceDetail } from "../../../types/invoice";
@@ -47,6 +54,7 @@ function measure(root: HTMLElement): InvoiceMeasurements {
 export function InvoiceDocument({ detail, company, onReady }: InvoiceDocumentProps) {
   const { invoice, customer, sale, payment } = detail;
   const { sale: header, items } = sale;
+  const closing = closingLines(company, customer.addressForm);
   const measureRef = useRef<HTMLDivElement>(null);
   const [pages, setPages] = useState<InvoicePageLayout[] | null>(null);
   const [ready, setReady] = useState(false);
@@ -105,7 +113,13 @@ export function InvoiceDocument({ detail, company, onReady }: InvoiceDocumentPro
       </dl>
 
       <p>{customerSalutation(customer)}</p>
-      <p>Vielen Dank für Ihren Auftrag. Wir stellen Ihnen folgende Positionen in Rechnung:</p>
+      <p>
+        {byAddressForm(
+          customer.addressForm,
+          "Vielen Dank für Ihren Auftrag. Wir stellen Ihnen folgende Positionen in Rechnung:",
+          "Vielen Dank für Deinen Auftrag. Wir stellen Dir folgende Positionen in Rechnung:",
+        )}
+      </p>
     </>
   );
 
@@ -185,11 +199,14 @@ export function InvoiceDocument({ detail, company, onReady }: InvoiceDocumentPro
         )}
       </dl>
 
-      <p>Bitte überweisen Sie den Betrag bis am {formatDate(invoice.dueDate)} mit dem QR-Zahlteil.</p>
-      {(company.receiptThanks || company.receiptSignature) && (
+      <p>
+        {byAddressForm(customer.addressForm, "Bitte überweisen Sie", "Bitte überweise")} den Betrag bis am{" "}
+        {formatDate(invoice.dueDate)} mit dem QR-Zahlteil.
+      </p>
+      {(closing.thanks || closing.signature) && (
         <p className="invoice-closing">
-          {company.receiptThanks && <span>{company.receiptThanks}</span>}
-          {company.receiptSignature && <strong>{company.receiptSignature}</strong>}
+          {closing.thanks && <span>{closing.thanks}</span>}
+          {closing.signature && <strong>{closing.signature}</strong>}
         </p>
       )}
     </>

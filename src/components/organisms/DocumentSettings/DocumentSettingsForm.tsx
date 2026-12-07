@@ -3,14 +3,20 @@ import type { FormEvent } from "react";
 
 import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
+import { Select } from "../../atoms/Select";
 import { FormField } from "../../molecules/FormField";
+import { ADDRESS_FORM_LABELS, ADDRESS_FORMS } from "../../../types/customer";
 import type { CompanyProfile } from "../../../types/companyProfile";
+import type { AddressForm } from "../../../types/customer";
 
 /** The part of the profile this form edits. */
 export type DocumentDetails = Pick<
   CompanyProfile,
   | "receiptThanks"
   | "receiptSignature"
+  | "receiptThanksInformal"
+  | "receiptSignatureInformal"
+  | "checkoutAddressForm"
   | "vatRatePercent"
   | "iban"
   | "invoicePaymentDays"
@@ -38,6 +44,9 @@ export function DocumentSettingsForm({
 }: DocumentSettingsFormProps) {
   const [receiptThanks, setReceiptThanks] = useState(initial.receiptThanks);
   const [receiptSignature, setReceiptSignature] = useState(initial.receiptSignature);
+  const [receiptThanksInformal, setReceiptThanksInformal] = useState(initial.receiptThanksInformal);
+  const [receiptSignatureInformal, setReceiptSignatureInformal] = useState(initial.receiptSignatureInformal);
+  const [checkoutAddressForm, setCheckoutAddressForm] = useState<AddressForm>(initial.checkoutAddressForm);
   const [iban, setIban] = useState(initial.iban);
 
   const [paymentDays, setPaymentDays] = useState(String(initial.invoicePaymentDays));
@@ -65,6 +74,9 @@ export function DocumentSettingsForm({
     onSubmit({
       receiptThanks,
       receiptSignature,
+      receiptThanksInformal,
+      receiptSignatureInformal,
+      checkoutAddressForm,
       iban,
       invoicePaymentDays: Number(paymentDays.trim()),
       vatRatePercent: vatRate.trim() ? Number.parseFloat(vatRate.trim().replace(",", ".")) : 0,
@@ -75,9 +87,13 @@ export function DocumentSettingsForm({
 
   return (
     <form className="company-profile-form" onSubmit={handleSubmit}>
-      <h3 className="settings-subheading">Quittung</h3>
+      <h3 className="settings-subheading">Dankes- und Grusszeile</h3>
+      <p className="muted">
+        Am Schluss von Quittungen und Rechnungen, die Grusszeile auch auf Mahnungen. Auf Rechnungen und Mahnungen gilt
+        die Anrede des Kunden, an der Kasse die Anrede unten.
+      </p>
       <div className="company-profile-fields">
-        <FormField label="Dankeszeile" htmlFor="document-receipt-thanks">
+        <FormField label="Dankeszeile (Sie)" htmlFor="document-receipt-thanks">
           <Input
             id="document-receipt-thanks"
             value={receiptThanks}
@@ -85,12 +101,39 @@ export function DocumentSettingsForm({
             placeholder="z.B. Vielen Dank für Ihren Einkauf!"
           />
         </FormField>
-        <FormField label="Grusszeile" htmlFor="document-receipt-signature">
+        <FormField label="Grusszeile (Sie)" htmlFor="document-receipt-signature">
           <Input
             id="document-receipt-signature"
             value={receiptSignature}
             onChange={change(setReceiptSignature)}
             placeholder="z.B. Ihr Muster-Team"
+          />
+        </FormField>
+        <FormField label="Dankeszeile (Du)" htmlFor="document-receipt-thanks-informal">
+          <Input
+            id="document-receipt-thanks-informal"
+            value={receiptThanksInformal}
+            onChange={change(setReceiptThanksInformal)}
+            placeholder="leer = wie bei Sie"
+          />
+        </FormField>
+        <FormField label="Grusszeile (Du)" htmlFor="document-receipt-signature-informal">
+          <Input
+            id="document-receipt-signature-informal"
+            value={receiptSignatureInformal}
+            onChange={change(setReceiptSignatureInformal)}
+            placeholder="leer = wie bei Sie"
+          />
+        </FormField>
+        <FormField label="Anrede an der Kasse" htmlFor="document-checkout-address-form">
+          <Select
+            id="document-checkout-address-form"
+            value={checkoutAddressForm}
+            onValueChange={(value) => {
+              setCheckoutAddressForm(value as AddressForm);
+              onChange?.();
+            }}
+            options={ADDRESS_FORMS.map((form) => ({ value: form, label: ADDRESS_FORM_LABELS[form] }))}
           />
         </FormField>
       </div>

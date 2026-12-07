@@ -6,11 +6,14 @@ use super::model::{Customer, NewCustomer, UpdateCustomer};
 use super::repository::CustomerRepository;
 
 const GENDERS: [&str; 2] = ["male", "female"];
+pub const ADDRESS_FORMS: [&str; 2] = ["formal", "informal"];
 
-/// Business rules for customers: first and last name are required, e-mail,
+/// Business rules for customers: first name, last name or company is
+/// required (a customer may be known by one of them only), e-mail,
 /// phone numbers and the postal code (for the country) must look valid, empty optional fields are stored as
-/// NULL, and no two customers share first name, last name and additional
-/// info - the additional info tells customers with the same name apart.
+/// NULL (missing names as empty text), and no two customers share their name
+/// - first and last name, or the company if they have neither - and
+/// additional info: the additional info tells customers with the same name apart.
 /// The same checks run in the customer form (`src/lib/customerChecks.ts`).
 pub struct CustomerService;
 
@@ -47,11 +50,9 @@ impl CustomerService {
     pub fn normalize(input: NewCustomer) -> Result<NewCustomer, AppError> {
         let first_name = input.first_name.trim().to_string();
         let last_name = input.last_name.trim().to_string();
-        if first_name.is_empty() {
-            return Err(AppError::Validation("Vorname darf nicht leer sein".into()));
-        }
-        if last_name.is_empty() {
-            return Err(AppError::Validation("Nachname darf nicht leer sein".into()));
+        let company = optional(input.company);
+        if first_name.is_empty() && last_name.is_empty() && company.is_none() {
+            return Err(AppError::Validation("Bitte Vorname, Nachname oder Firma erfassen".into()));
         }
         let email = optional(input.email);
         if email.as_deref().is_some_and(|e| !is_valid_email(e)) {
@@ -80,6 +81,9 @@ impl CustomerService {
         if gender.as_deref().is_some_and(|g| !GENDERS.contains(&g)) {
             return Err(AppError::Validation("Unbekanntes Geschlecht".into()));
         }
+        if !ADDRESS_FORMS.contains(&input.address_form.as_str()) {
+            return Err(AppError::Validation("Unbekannte Anrede".into()));
+        }
         Ok(NewCustomer {
             first_name,
             last_name,
@@ -91,7 +95,8 @@ impl CustomerService {
             mobile,
             email,
             gender,
-            company: optional(input.company),
+            address_form: input.address_form,
+            company,
             note: optional(input.note),
             additional_info: optional(input.additional_info),
         })
@@ -99,9 +104,9 @@ impl CustomerService {
 
     /// Inactive customers count too: reactivating one is better than a copy.
     async fn ensure_not_duplicate(pool: &SqlitePool, input: &NewCustomer, self_id: Option<i64>) -> Result<(), AppError> {
-        let key = duplicate_key(&input.first_name, &input.last_name, input.additional_info.as_deref());
+        let key = duplicate_key(input);
         let existing = CustomerRepository::list(pool).await?.into_iter().find(|c| {
-            Some(c.id) != self_id && duplicate_key(&c.first_name, &c.last_name, c.additional_info.as_deref()) == key
+            Some(c.id) != self_id && duplicate_key_of(c) == key
         });
         let Some(existing) = existing else {
             return Ok(());
@@ -114,16 +119,29 @@ impl CustomerService {
         Err(AppError::Validation(format!(
             "Den Kunden «{}» {info} gibt es bereits (Kunden-Nr. {}{inactive}). \
              Für einen weiteren Kunden mit diesem Namen bitte eine abweichende Zusatzinfo erfassen",
-            existing.full_name(),
+            existing.display_name(),
             existing.id
         )))
     }
 }
 
 /// Compared without case and extra spaces, so "anna  muster" is "Anna Muster".
-pub fn duplicate_key(first_name: &str, last_name: &str, additional_info: Option<&str>) -> [String; 3] {
+/// What two customers must not share: a person's first and last name (the
+/// company aside, as before), or the company of a customer without names,
+/// each with the additional info.
+pub fn duplicate_key(customer: &NewCustomer) -> [String; 4] {
+    key(&customer.first_name, &customer.last_name, customer.company.as_deref(), customer.additional_info.as_deref())
+}
+
+pub fn duplicate_key_of(customer: &Customer) -> [String; 4] {
+    key(&customer.first_name, &customer.last_name, customer.company.as_deref(), customer.additional_info.as_deref())
+}
+
+fn key(first_name: &str, last_name: &str, company: Option<&str>, additional_info: Option<&str>) -> [String; 4] {
     let normalize = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-    [normalize(first_name), normalize(last_name), normalize(additional_info.unwrap_or(""))]
+    let (first_name, last_name) = (normalize(first_name), normalize(last_name));
+    let company = if first_name.is_empty() && last_name.is_empty() { normalize(company.unwrap_or("")) } else { String::new() };
+    [first_name, last_name, company, normalize(additional_info.unwrap_or(""))]
 }
 
 /// Something like name@example.ch: one @, no spaces, a dot in the domain.
@@ -187,6 +205,7 @@ mod tests {
             mobile: None,
             email: None,
             gender: None,
+            address_form: "formal".into(),
             company: None,
             note: None,
             additional_info: additional_info.map(Into::into),
@@ -220,6 +239,34 @@ mod tests {
         assert!(is_valid_postal_code("DE", "01067"));
         assert!(!is_valid_postal_code("DE", "8000"));
         assert!(is_valid_postal_code("GB", "SW1A 1AA"));
+    }
+
+    #[test]
+    fn a_name_or_the_company_is_enough() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let dir = std::env::temp_dir().join(format!("tiny-sales-test-{}", uuid::Uuid::new_v4()));
+            let pool = crate::db::connect_and_migrate(&dir.join("tiny-sales.db")).await.unwrap();
+            let with_company = |first: &str, last: &str, company: &str| NewCustomer {
+                company: Some(company.into()).filter(|c: &String| !c.is_empty()),
+                ..customer(first, last, None)
+            };
+
+            let err = CustomerService::create(&pool, with_company(" ", "", "")).await.unwrap_err();
+            assert!(err.to_string().contains("Vorname, Nachname oder Firma"), "{err}");
+            assert_eq!(CustomerService::create(&pool, with_company("Anna", "", "")).await.unwrap().display_name(), "Anna");
+            assert_eq!(CustomerService::create(&pool, with_company("", "Muster", "")).await.unwrap().display_name(), "Muster");
+            let firm = CustomerService::create(&pool, with_company("", "", "Muster AG")).await.unwrap();
+            assert_eq!((firm.first_name.as_str(), firm.full_name(), firm.display_name()), ("", String::new(), "Muster AG".into()));
+
+            // Without names the company is the name; a person is still told
+            // apart by the name alone, whatever the company.
+            assert!(CustomerService::create(&pool, with_company("", "", "muster ag")).await.is_err());
+            CustomerService::create(&pool, with_company("", "", "Beispiel GmbH")).await.unwrap();
+            assert!(CustomerService::create(&pool, with_company("Anna", "", "Beispiel GmbH")).await.is_err());
+
+            pool.close().await;
+            let _ = std::fs::remove_dir_all(&dir);
+        });
     }
 
     #[test]
