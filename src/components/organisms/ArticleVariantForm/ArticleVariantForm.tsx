@@ -7,7 +7,15 @@ import { Checkbox } from "../../ui/checkbox";
 import { FormField } from "../../molecules/FormField";
 import { Select } from "../../atoms/Select";
 import { formatArticleReference } from "../../../lib/articleCode";
-import { combinations, moveItem, optionGroupChoices, optionValuesKey, variantName } from "../../../lib/articleVariant";
+import {
+  combinations,
+  fitsStructure,
+  moveItem,
+  optionGroupChoices,
+  optionValuesKey,
+  structureVariant,
+  variantName,
+} from "../../../lib/articleVariant";
 import { centsToChfString, parseRequiredChf } from "../../../lib/money/chfInput";
 import type { Article, NewArticleVariants } from "../../../types/article";
 import type { OptionGroup, OptionValue } from "../../../types/optionGroup";
@@ -24,11 +32,10 @@ export interface ArticleVariantFormProps {
   onCancel: () => void;
 }
 
-/** A Variantengruppe: the source's own value and the values to add. */
+/** A Variantengruppe and the values ticked for the new variants. */
 interface Trait {
   optionGroupId: number | null;
-  ownValueId: number | null;
-  newValueIds: number[];
+  valueIds: number[];
 }
 
 /** What was typed on one generated row; rows without changes use the defaults. */
@@ -39,6 +46,9 @@ interface RowDraft {
   stock: string;
 }
 
+/** Key of the row for a new base article, which has no options. */
+const BASE_ROW = "base";
+
 export function ArticleVariantForm({
   source,
   articles,
@@ -48,19 +58,36 @@ export function ArticleVariantForm({
   onSubmit,
   onCancel,
 }: ArticleVariantFormProps) {
-  // Once an article is a variant, its name and options are changed in the
-  // article itself, so the other variants keep matching.
   const grouped = source.variantGroupId !== null;
+  const siblings = grouped ? articles.filter((a) => a.variantGroupId === source.variantGroupId && a.id !== source.id) : [];
+  // The product's option groups, if it has variants already: name, groups
+  // and their order are then changed in the article and apply to all.
+  const structureArticle = source.options.length > 0 ? source : structureVariant(siblings);
+  const structure = structureArticle?.options ?? null;
+  const fixed = grouped && structure !== null;
+  // The product's variants by combination, to show which exist already.
+  const existing = new Map(
+    [source, ...siblings]
+      .filter((a) => a.options.length > 0 && fitsStructure(a, structureArticle))
+      .map((a) => [optionValuesKey(a.options.map((o) => o.optionValueId)), a]),
+  );
+  const existingValueIds = new Set([...existing.values()].flatMap((a) => a.options.map((o) => o.optionValueId)));
   const [baseName, setBaseName] = useState(source.variantBaseName ?? source.name);
+  // The values of the existing variants are ticked: their combinations show
+  // as existing, and ticking another value adds its combinations.
   const [traits, setTraits] = useState<Trait[]>(() =>
-    source.options.length > 0
-      ? source.options.map((o) => ({ optionGroupId: o.optionGroupId, ownValueId: o.optionValueId, newValueIds: [] }))
-      : [{ optionGroupId: null, ownValueId: null, newValueIds: [] }],
+    structure
+      ? structure.map((o) => ({
+          optionGroupId: o.optionGroupId,
+          valueIds: (optionGroups.find((g) => g.id === o.optionGroupId)?.values ?? [])
+            .filter((v) => existingValueIds.has(v.id))
+            .map((v) => v.id),
+        }))
+      : [{ optionGroupId: null, valueIds: [] }],
   );
   const [drafts, setDrafts] = useState<Record<string, RowDraft>>({});
   const [error, setError] = useState<string | null>(null);
 
-  const siblings = grouped ? articles.filter((a) => a.variantGroupId === source.variantGroupId && a.id !== source.id) : [];
   const defaultDraft: RowDraft = {
     include: true,
     internalNumber: source.internalNumber ?? "",
@@ -74,10 +101,9 @@ export function ArticleVariantForm({
     setError(null);
   }
 
-  function toggleNewValue(index: number, valueId: number, checked: boolean) {
+  function toggleValue(index: number, valueId: number, checked: boolean) {
     const trait = traits[index];
-    const newValueIds = checked ? [...trait.newValueIds, valueId] : trait.newValueIds.filter((id) => id !== valueId);
-    setTrait(index, { newValueIds });
+    setTrait(index, { valueIds: checked ? [...trait.valueIds, valueId] : trait.valueIds.filter((id) => id !== valueId) });
   }
 
   function setDraft(key: string, change: Partial<RowDraft>) {
@@ -85,32 +111,30 @@ export function ArticleVariantForm({
     setError(null);
   }
 
-  const traitsComplete = traits.every((t) => t.optionGroupId !== null && t.ownValueId !== null);
-  const taken = new Set([
-    optionValuesKey(traits.map((t) => t.ownValueId ?? 0)),
-    ...siblings.map((a) => optionValuesKey(a.options.map((o) => o.optionValueId))),
-  ]);
-  // Per group: its own value first, then the picked ones in the group's order.
+  // A stand-alone source becomes the base article; a product without one
+  // can get one here.
+  const offerBase = grouped && [source, ...siblings].every((a) => a.options.length > 0);
+  const taken = new Set([source, ...siblings].map((a) => optionValuesKey(a.options.map((o) => o.optionValueId))));
+  if (!grouped) taken.add(optionValuesKey([]));
+
+  const traitsComplete = traits.every((t) => t.optionGroupId !== null && t.valueIds.length > 0);
+  // Per group the ticked values, in the group's order.
   const valueLists: OptionValue[][] = traitsComplete
-    ? traits.map((trait) => {
-        const values = groupOf(trait)?.values ?? [];
-        const own = values.filter((v) => v.id === trait.ownValueId);
-        return [...own, ...values.filter((v) => v.id !== trait.ownValueId && trait.newValueIds.includes(v.id))];
-      })
+    ? traits.map((trait) => (groupOf(trait)?.values ?? []).filter((v) => trait.valueIds.includes(v.id)))
     : [];
   const allCombinations = traitsComplete ? combinations(valueLists) : [];
-  const rows = allCombinations
-    .map((values) => ({ key: optionValuesKey(values.map((v) => v.id)), values }))
-    .filter(({ key }) => !taken.has(key))
-    .map(({ key, values }) => ({ key, values, draft: drafts[key] ?? defaultDraft }));
-  // Without the source itself, which is always among the combinations.
-  const alreadyExisting = Math.max(0, allCombinations.length - rows.length - 1);
+  const combinationRows = allCombinations.map((values) => ({ key: optionValuesKey(values.map((v) => v.id)), values }));
+  const variantRows = combinationRows.filter(({ key }) => !taken.has(key));
+  const existingRows = combinationRows.filter(({ key }) => existing.has(key));
+  const rows = [...(offerBase ? [{ key: BASE_ROW, values: [] as OptionValue[] }] : []), ...variantRows].map((row) => ({
+    ...row,
+    draft: drafts[row.key] ?? defaultDraft,
+  }));
   const included = rows.filter((row) => row.draft.include);
 
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (!baseName.trim()) return setError("Name ist ein Pflichtfeld");
-    if (!traitsComplete) return setError("Bei jeder Variantengruppe den Wert dieses Artikels wählen");
     if (included.length === 0) return setError("Keine neuen Varianten ausgewählt");
 
     const variants: NewArticleVariants["variants"] = [];
@@ -118,7 +142,7 @@ export function ArticleVariantForm({
       const name = variantName(baseName, row.values.map((v) => v.value));
       const priceCents = parseRequiredChf(row.draft.price);
       if (priceCents === null) return setError(`Ungültiger Preis bei «${name}», z.B. 12.50`);
-      const stock = row.draft.stock.trim() === "" ? 0 : Number(row.draft.stock);
+      const stock = row.key === BASE_ROW || row.draft.stock.trim() === "" ? 0 : Number(row.draft.stock);
       if (!Number.isInteger(stock) || stock < 0) return setError(`Ungültiger Bestand bei «${name}»`);
       variants.push({
         optionValueIds: row.values.map((v) => v.id),
@@ -130,7 +154,7 @@ export function ArticleVariantForm({
     onSubmit({
       sourceArticleId: source.id,
       baseName: baseName.trim(),
-      sourceOptionValueIds: traits.map((t) => t.ownValueId as number),
+      sourceOptionValueIds: source.options.map((o) => o.optionValueId),
       variants,
     });
   }
@@ -140,6 +164,11 @@ export function ArticleVariantForm({
       <p className="muted">
         Die neuen Varianten übernehmen Warengruppe, Beschrieb, Veredelungen und Rabatt von{" "}
         <strong>{source.name}</strong> ({formatArticleReference(source)}) und erhalten je eine eigene Art-Nr.
+        {!grouped &&
+          " Dieser Artikel bleibt ohne Optionen und wird der Basisartikel des Produkts, z.B. für Spezialanfertigungen im Auftrag."}
+        {!grouped &&
+          source.stock > 0 &&
+          ` Ein Basisartikel hat keinen Bestand: Sein Bestand von ${source.stock} wird auf 0 gesetzt, bei Bedarf bei den Varianten erfassen.`}
       </p>
 
       <FormField label="Name ohne Optionen *" htmlFor="variant-base-name">
@@ -159,9 +188,9 @@ export function ArticleVariantForm({
       <div className="form-field">
         <span className="field-label">Variantengruppen</span>
         <p className="muted">
-          {grouped
-            ? "Die neuen Werte ankreuzen. Variantengruppen, ihre Reihenfolge und der Name werden im Artikel geändert und gelten dann für alle Varianten."
-            : "Zum Beispiel Farbe oder Grösse, mit dem Wert dieses Artikels. Danach die neuen Werte ankreuzen. Variantengruppen und ihre Werte werden unter «Variantengruppen» erfasst."}
+          {fixed
+            ? "Die Werte der bestehenden Varianten sind angekreuzt. Weitere Werte ankreuzen: Jede neue Kombination wird eine Variante, bestehende stehen grau in der Liste. Variantengruppen, ihre Reihenfolge und der Name gelten für alle Varianten."
+            : "Zum Beispiel Farbe oder Grösse wählen und die Werte der Varianten ankreuzen; jede Kombination wird eine Variante. Variantengruppen und ihre Werte werden unter «Variantengruppen» erfasst."}
         </p>
         {optionGroups.length === 0 && (
           <p className="field-error">Noch keine Variantengruppen erfasst. Zuerst unter «Variantengruppen» anlegen.</p>
@@ -169,38 +198,23 @@ export function ArticleVariantForm({
         <div className="variant-traits">
           {traits.map((trait, index) => {
             const group = groupOf(trait);
-            const candidates = (group?.values ?? []).filter((v) => v.id !== trait.ownValueId);
+            const values = group?.values ?? [];
             return (
               <div key={index} className="variant-trait">
                 <div className="variant-trait-head">
                   <Select
                     aria-label="Variantengruppe"
                     value={trait.optionGroupId === null ? "" : String(trait.optionGroupId)}
-                    onValueChange={(value) =>
-                      setTrait(index, { optionGroupId: Number(value), ownValueId: null, newValueIds: [] })
-                    }
+                    onValueChange={(value) => setTrait(index, { optionGroupId: Number(value), valueIds: [] })}
                     options={optionGroupChoices(
                       optionGroups,
                       trait.optionGroupId,
                       traits.map((t) => t.optionGroupId),
                     )}
                     placeholder="Variantengruppe wählen"
-                    disabled={grouped}
+                    disabled={fixed}
                   />
-                  <Select
-                    aria-label="Wert dieses Artikels"
-                    value={trait.ownValueId === null ? "" : String(trait.ownValueId)}
-                    onValueChange={(value) =>
-                      setTrait(index, {
-                        ownValueId: Number(value),
-                        newValueIds: trait.newValueIds.filter((id) => id !== Number(value)),
-                      })
-                    }
-                    options={(group?.values ?? []).map((v) => ({ value: String(v.id), label: v.value }))}
-                    placeholder="Wert dieses Artikels"
-                    disabled={grouped || !group}
-                  />
-                  {!grouped && traits.length > 1 && (
+                  {!fixed && traits.length > 1 && (
                     <>
                       <Button
                         type="button"
@@ -224,7 +238,7 @@ export function ArticleVariantForm({
                       </Button>
                     </>
                   )}
-                  {!grouped && (
+                  {!fixed && (
                     <Button
                       type="button"
                       variant="danger"
@@ -236,47 +250,46 @@ export function ArticleVariantForm({
                     </Button>
                   )}
                 </div>
-                {group && trait.ownValueId !== null && (
+                {group && (
                   <div className="variant-trait-values">
-                    <span className="muted">Neue Werte:</span>
-                    {candidates.map((value) => (
+                    <span className="muted">Werte:</span>
+                    {values.map((value) => (
                       <label key={value.id} className="variant-trait-value">
                         <Checkbox
-                          checked={trait.newValueIds.includes(value.id)}
-                          onCheckedChange={(checked) => toggleNewValue(index, value.id, checked)}
+                          checked={trait.valueIds.includes(value.id)}
+                          onCheckedChange={(checked) => toggleValue(index, value.id, checked)}
                         />
                         {value.value}
+                        {existingValueIds.has(value.id) && <span className="muted">(vorhanden)</span>}
                       </label>
                     ))}
-                    {candidates.length > 1 && (
+                    {values.length > 1 && (
                       <Button
                         type="button"
                         variant="secondary"
                         size="sm"
                         onClick={() =>
                           setTrait(index, {
-                            newValueIds:
-                              trait.newValueIds.length === candidates.length ? [] : candidates.map((v) => v.id),
+                            valueIds: trait.valueIds.length === values.length ? [] : values.map((v) => v.id),
                           })
                         }
                       >
-                        {trait.newValueIds.length === candidates.length ? "Keine" : "Alle"}
+                        {trait.valueIds.length === values.length ? "Keine" : "Alle"}
                       </Button>
                     )}
-                    {candidates.length === 0 && <span className="muted">keine weiteren Werte in dieser Gruppe</span>}
                   </div>
                 )}
               </div>
             );
           })}
         </div>
-        {!grouped && (
+        {!fixed && (
           <div>
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              onClick={() => setTraits((prev) => [...prev, { optionGroupId: null, ownValueId: null, newValueIds: [] }])}
+              onClick={() => setTraits((prev) => [...prev, { optionGroupId: null, valueIds: [] }])}
             >
               Variantengruppe hinzufügen
             </Button>
@@ -285,14 +298,15 @@ export function ArticleVariantForm({
       </div>
 
       <div className="form-field">
-        <span className="field-label">Neue Varianten ({included.length})</span>
-        {rows.length === 0 ? (
+        <span className="field-label">Neue Artikel ({included.length})</span>
+        {rows.length === 0 && (
           <p className="muted">
             {traitsComplete
-              ? "Noch keine neuen Kombinationen. Neue Werte bei einer Variantengruppe ankreuzen."
-              : "Zuerst die Variantengruppen mit dem Wert dieses Artikels wählen."}
+              ? "Keine neuen Kombinationen. Weitere Werte ankreuzen."
+              : "Bei jeder Variantengruppe mindestens einen Wert ankreuzen."}
           </p>
-        ) : (
+        )}
+        {rows.length + existingRows.length > 0 && (
           <table className="variant-rows">
             <thead>
               <tr>
@@ -313,7 +327,10 @@ export function ArticleVariantForm({
                       onCheckedChange={(include) => setDraft(key, { include })}
                     />
                   </td>
-                  <td>{variantName(baseName, values.map((v) => v.value))}</td>
+                  <td>
+                    {variantName(baseName, values.map((v) => v.value))}
+                    {key === BASE_ROW && <span className="muted"> · Basisartikel ohne Optionen</span>}
+                  </td>
                   <td>
                     <Input
                       aria-label="Interne Nr."
@@ -336,22 +353,40 @@ export function ArticleVariantForm({
                     <Input
                       aria-label="Bestand"
                       inputMode="numeric"
-                      value={draft.stock}
+                      value={key === BASE_ROW ? "0" : draft.stock}
                       onChange={(e) => setDraft(key, { stock: e.target.value })}
-                      disabled={!draft.include}
+                      // The base article never has stock.
+                      disabled={!draft.include || key === BASE_ROW}
                       className="variant-rows-number"
                     />
                   </td>
                 </tr>
               ))}
+              {existingRows.map(({ key, values }) => {
+                const article = existing.get(key) as Article;
+                return (
+                  <tr key={key} className="variant-row-existing">
+                    <td />
+                    <td>{variantName(baseName, values.map((v) => v.value))}</td>
+                    <td colSpan={3} className="muted">
+                      {article.active ? "vorhanden" : "vorhanden, gestrichen"} · {formatArticleReference(article)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         )}
-        {alreadyExisting > 0 && (
+        {offerBase && (
           <p className="muted">
-            {alreadyExisting === 1
-              ? "1 Kombination gibt es bereits, sie wird nicht nochmals angelegt."
-              : `${alreadyExisting} Kombinationen gibt es bereits, sie werden nicht nochmals angelegt.`}
+            Das Produkt hat noch keinen Basisartikel ohne Optionen. Er dient z.B. in Aufträgen für Spezialanfertigungen;
+            wer ihn nicht braucht, entfernt das Häkchen.
+          </p>
+        )}
+        {existingRows.length > 0 && (
+          <p className="muted">
+            Grau: bestehende Varianten, sie werden nicht nochmals angelegt. Eine gestrichene Variante wird im
+            Basisartikel wieder aufgenommen.
           </p>
         )}
       </div>
@@ -360,7 +395,7 @@ export function ArticleVariantForm({
 
       <div className="form-actions">
         <Button type="submit" disabled={submitting || included.length === 0}>
-          {included.length === 1 ? "1 Variante anlegen" : `${included.length} Varianten anlegen`}
+          {included.length === 1 ? "1 Artikel anlegen" : `${included.length} Artikel anlegen`}
         </Button>
         <Button type="button" variant="secondary" onClick={onCancel}>
           Abbrechen

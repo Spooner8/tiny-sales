@@ -27,6 +27,7 @@ import {
 import { useReceiptPaperSizeQuery, useSetReceiptPaperSize } from "../hooks/useSettings";
 import { useCreateSale } from "../hooks/useSale";
 import { findArticleByCode } from "../lib/articleCode";
+import { isBaseArticle } from "../lib/articleVariant";
 import { formatChf } from "../lib/money/change";
 import { confirmAction } from "../lib/confirm";
 import {
@@ -96,6 +97,8 @@ export function CheckoutPage() {
 
   const activeArticles = (articles ?? []).filter((a) => a.active);
   const articlesById = new Map(activeArticles.map((a) => [a.id, a]));
+  // A base article is a placeholder: its options are picked in an order.
+  const sellableArticles = activeArticles.filter((a) => !isBaseArticle(a));
   const activeSale = openSales?.find((sale) => sale.id === activeId) ?? null;
   // Completing deletes the open sale: no changes while that is in flight.
   const locked = createSale.isPending;
@@ -207,7 +210,9 @@ export function CheckoutPage() {
   useBarcodeScanner(
     (code) => {
       const match = findArticleByCode(activeArticles, code);
-      if (match) {
+      if (match && isBaseArticle(match)) {
+        setScanError(`«${match.name}» ist ein Basisartikel und kann nur über einen Auftrag verkauft werden`);
+      } else if (match) {
         void addArticle(match);
         setScanError(null);
       } else {
@@ -366,7 +371,7 @@ export function CheckoutPage() {
             />
           </div>
           <ArticlePicker
-            articles={activeArticles}
+            articles={sellableArticles}
             onAdd={(article) => void addArticle(article)}
             reserved={reservedQuantities(openSales ?? [])}
           />

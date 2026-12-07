@@ -1,4 +1,6 @@
 import type { OrderLine } from "../components/organisms/OrderItemsTable";
+import { variantName } from "./articleVariant";
+import type { PickedOption } from "./articleVariant";
 import {
   EMPTY_LINE_DISCOUNT,
   EMPTY_SALE_DISCOUNT,
@@ -65,19 +67,23 @@ export function lineFromOrderItem(item: CustomerOrderItem): OrderLine {
       discountError: null,
       unitPriceCents: item.unitPriceCents,
       note: item.note ?? "",
+      optionValueIds: [],
     },
     lineDiscountDraft(item.discount),
   );
 }
 
-/** A new line at the article's current price; saving fixes it. */
-export function lineFromArticle(article: Article): OrderLine {
+/**
+ * A new line at the article's current price; saving fixes it. A base
+ * article comes with the values picked for it.
+ */
+export function lineFromArticle(article: Article, options: PickedOption[] = []): OrderLine {
   return {
     key: newLineKey(),
     id: null,
     articleId: article.id,
     articleCode: article.code,
-    articleName: article.name,
+    articleName: variantName(article.name, options.map((o) => o.value)),
     articleInternalNumber: article.internalNumber,
     quantity: 1,
     listPriceCents: article.totalPriceCents,
@@ -88,6 +94,7 @@ export function lineFromArticle(article: Article): OrderLine {
     discountError: null,
     unitPriceCents: article.salePriceCents,
     note: "",
+    optionValueIds: options.map((o) => o.optionValueId),
   };
 }
 

@@ -79,12 +79,29 @@ export function ArticlePage() {
             submitting={activeMutation.isPending}
             errorMessage={activeMutation.error?.message}
             onCancel={closeForm}
-            onSubmit={({ optionValueIds, ...values }) => {
+            onSubmit={({
+              optionValueIds,
+              leaveVariantGroup,
+              baseOrderable,
+              baseOfferedValueIds,
+              variantStates,
+              productOptionGroups,
+              ...values
+            }) => {
               // New articles have no options yet: variants are created from an existing article.
               const action =
                 editing === "new"
                   ? createMutation.mutateAsync(values)
-                  : updateMutation.mutateAsync({ id: editing.id, ...values, optionValueIds });
+                  : updateMutation.mutateAsync({
+                      id: editing.id,
+                      ...values,
+                      optionValueIds,
+                      leaveVariantGroup,
+                      baseOrderable,
+                      baseOfferedValueIds,
+                      variantStates,
+                      productOptionGroups,
+                    });
               action.then(closeForm).catch(() => {});
             }}
           />

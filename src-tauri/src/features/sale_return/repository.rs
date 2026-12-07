@@ -61,7 +61,12 @@ impl SaleReturnRepository {
             .execute(&mut *tx)
             .await?;
 
-            sqlx::query("UPDATE article SET stock = stock + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+            // A base article (ordered in options) has no stock to return to.
+            sqlx::query(
+                "UPDATE article SET stock = stock + ?, updated_at = CURRENT_TIMESTAMP
+                 WHERE id = ? AND (variant_group_id IS NULL
+                     OR EXISTS (SELECT 1 FROM article_option_value WHERE article_option_value.article_id = article.id))",
+            )
                 .bind(item.quantity)
                 .bind(item.article_id)
                 .execute(&mut *tx)

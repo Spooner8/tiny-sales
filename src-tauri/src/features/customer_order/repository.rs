@@ -24,13 +24,15 @@ const SELECT_ORDER: &str = "
 
 const SELECT_ITEMS: &str = "
     SELECT customer_order_item.id as id, customer_order_item.customer_order_id as customer_order_id,
-           customer_order_item.article_id as article_id, article.code as article_code, article.name as article_name,
+           customer_order_item.article_id as article_id, article.code as article_code,
+           article.name || COALESCE(' - ' || customer_order_item.options, '') as article_name,
            article.internal_number as article_internal_number, customer_order_item.quantity as quantity,
            customer_order_item.list_price_cents as list_price_cents,
            customer_order_item.sale_price_cents as sale_price_cents,
            customer_order_item.article_discount_percent as article_discount_percent,
            customer_order_item.line_discount_kind as line_discount_kind,
-           customer_order_item.line_discount_value as line_discount_value, customer_order_item.note as note
+           customer_order_item.line_discount_value as line_discount_value, customer_order_item.note as note,
+           customer_order_item.options as options
     FROM customer_order_item
     JOIN article ON article.id = customer_order_item.article_id";
 
@@ -145,8 +147,8 @@ impl CustomerOrderRepository {
             sqlx::query(
                 "INSERT INTO customer_order_item (id, customer_order_id, position, article_id, quantity, list_price_cents,
                                                   sale_price_cents, article_discount_percent, line_discount_kind,
-                                                  line_discount_value, note)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                                  line_discount_value, note, options)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(item.id)
             .bind(order_id)
@@ -159,6 +161,7 @@ impl CustomerOrderRepository {
             .bind(item.line_discount_kind)
             .bind(item.line_discount_value)
             .bind(&item.note)
+            .bind(&item.options)
             .execute(&mut *tx)
             .await?;
         }

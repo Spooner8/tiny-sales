@@ -8,7 +8,14 @@ import { Select } from "../../atoms/Select";
 import { Textarea } from "../../atoms/Textarea";
 import { FormField } from "../../molecules/FormField";
 import { formatArticleReference, matchesArticleSearch } from "../../../lib/articleCode";
-import { moveItem, optionGroupChoices, optionValuesKey, variantName } from "../../../lib/articleVariant";
+import {
+  fitsStructure,
+  moveItem,
+  optionGroupChoices,
+  optionValuesKey,
+  structureVariant,
+  variantName,
+} from "../../../lib/articleVariant";
 import { formatChf } from "../../../lib/money/change";
 import { centsToChfString, chfStringToCents, parseRequiredChf } from "../../../lib/money/chfInput";
 import { formatPercent, roundTo5Rappen } from "../../../lib/money/discount";
@@ -33,6 +40,13 @@ export interface ArticleFormValues {
   discountPercent: number;
   componentLinks: NewArticleComponentLink[];
   optionValueIds: number[];
+  leaveVariantGroup: boolean;
+  /** For a base article: whether it can be ordered, in which values, and variants taken off or up again. */
+  baseOrderable: boolean;
+  baseOfferedValueIds: number[];
+  variantStates: { articleId: number; active: boolean }[];
+  /** For a base article: the product's option groups in their new order; a new one with the value its variants get. */
+  productOptionGroups: { optionGroupId: number; valueId: number | null }[];
 }
 
 export interface ArticleFormProps {
@@ -63,7 +77,7 @@ interface OptionRow {
   optionValueId: number | null;
 }
 
-type RequiredField = "name" | "productGroup" | "productSubgroup" | "price" | "discount" | "options";
+type RequiredField = "name" | "productGroup" | "productSubgroup" | "price" | "discount" | "options" | "offer";
 
 export function ArticleForm({
   initial,
@@ -76,8 +90,12 @@ export function ArticleForm({
   onSubmit,
   onCancel,
 }: ArticleFormProps) {
-  const isVariant = initial?.variantGroupId != null;
-  const [name, setName] = useState((isVariant ? initial?.variantBaseName : initial?.name) ?? "");
+  const inProduct = initial?.variantGroupId != null;
+  const [leaveVariantGroup, setLeaveVariantGroup] = useState(false);
+  // An article of a product (a variant or its base article) edits the
+  // product's name without options.
+  const isVariant = inProduct && !leaveVariantGroup;
+  const [name, setName] = useState((inProduct ? initial?.variantBaseName : initial?.name) ?? "");
   const [options, setOptions] = useState<OptionRow[]>(
     () => initial?.options.map((o) => ({ optionGroupId: o.optionGroupId, optionValueId: o.optionValueId })) ?? [],
   );
@@ -98,34 +116,113 @@ export function ArticleForm({
     clearError("options");
   }
 
-  function moveOption(index: number, by: number) {
-    setOptions((prev) => moveItem(prev, index, by));
-    clearError("options");
-  }
-
-  function removeOption(index: number) {
-    setOptions((prev) => prev.filter((_, i) => i !== index));
-    clearError("options");
-  }
-
   const valueText = (row: OptionRow) =>
     optionGroups.flatMap((g) => g.values).find((v) => v.id === row.optionValueId)?.value ?? "…";
 
-  const siblings = isVariant
+  const siblings = inProduct
     ? articles.filter((a) => a.variantGroupId === initial?.variantGroupId && a.id !== initial?.id)
     : [];
 
+  // The base article defines the product: it stays without options and in
+  // the product, is offered in values of the product's option groups (which
+  // its variants define) and takes variants off.
+  const isBase = inProduct && initial?.options.length === 0;
+  const structure = structureVariant(siblings);
+  const productOptionGroups = (structure?.options ?? []).map((o) => ({
+    optionGroupId: o.optionGroupId,
+    name: o.optionGroupName,
+  }));
+  const variantValueIds = new Set(siblings.flatMap((a) => a.options.map((o) => o.optionValueId)));
+
+  // The product's option groups as the base article orders them; new ones
+  // come with the value every existing variant gets.
+  const [groupRows, setGroupRows] = useState<{ optionGroupId: number | null; valueId: number | null; isNew: boolean }[]>(
+    () => productOptionGroups.map((g) => ({ optionGroupId: g.optionGroupId, valueId: null, isNew: false })),
+  );
+  const groupsChanged =
+    groupRows.some((r) => r.isNew) ||
+    groupRows.map((r) => r.optionGroupId).join() !== productOptionGroups.map((g) => g.optionGroupId).join();
+
+  function setGroupRow(index: number, change: Partial<{ optionGroupId: number | null; valueId: number | null }>) {
+    setGroupRows((prev) => prev.map((r, i) => (i === index ? { ...r, ...change } : r)));
+    clearError("options");
+  }
+
+  function moveGroupRow(index: number, by: number) {
+    setGroupRows((prev) => moveItem(prev, index, by));
+    clearError("options");
+  }
+
+  /** A value to show the order with: the structure variant's, or the one picked for a new group. */
+  function exampleValue(row: { optionGroupId: number | null; valueId: number | null }): string {
+    const own = structure?.options.find((o) => o.optionGroupId === row.optionGroupId)?.value;
+    const picked = optionGroups.flatMap((g) => g.values).find((v) => v.id === row.valueId)?.value;
+    return own ?? picked ?? "…";
+  }
+  const [baseOrderable, setBaseOrderable] = useState(initial?.baseOrderable ?? false);
+  const [offeredIds, setOfferedIds] = useState<number[]>(
+    () => initial?.baseOfferedOptions.map((o) => o.optionValueId) ?? [],
+  );
+  const valuesOf = (optionGroupId: number) => optionGroups.find((g) => g.id === optionGroupId)?.values ?? [];
+
+  function setOffered(ids: number[], add: boolean) {
+    setOfferedIds((prev) => (add ? [...new Set([...prev, ...ids])] : prev.filter((id) => !ids.includes(id))));
+    clearError("offer");
+  }
+
+  // Variants taken off or up again, saved with the base article.
+  const [siblingActive, setSiblingActiveState] = useState<Record<number, boolean>>({});
+  const [retiring, setRetiring] = useState<number | null>(null);
+  const isSiblingActive = (sibling: Article) => siblingActive[sibling.id] ?? sibling.active;
+
+  function setSiblingActive(sibling: Article, active: boolean) {
+    setSiblingActiveState((prev) => ({ ...prev, [sibling.id]: active }));
+  }
+
+  /** Takes a variant off; its combination stays orderable through the base article if wanted. */
+  function retire(sibling: Article, keepOnOrder: boolean) {
+    setSiblingActive(sibling, false);
+    setRetiring(null);
+    if (keepOnOrder) {
+      setBaseOrderable(true);
+      setOffered(
+        sibling.options.map((o) => o.optionValueId),
+        true,
+      );
+    }
+  }
+
+  /** Whether a taken-off variant's combination can still be ordered through the base article. */
+  const orderableAs = (sibling: Article) =>
+    baseOrderable && sibling.options.every((o) => offeredIds.includes(o.optionValueId));
+
+  /** Why the base article's offer can't be saved, or undefined. */
+  function offerError(): string | undefined {
+    if (!isBase || !baseOrderable) return undefined;
+    const missing = productOptionGroups.find((g) => !valuesOf(g.optionGroupId).some((v) => offeredIds.includes(v.id)));
+    return missing ? `Bestellbar: bei «${missing.name}» mindestens einen Wert anbieten` : undefined;
+  }
+
   /** Why the options can't be saved, or undefined. */
   function optionsError(): string | undefined {
+    if (isBase) {
+      return groupRows.some((r) => r.isNew && (r.optionGroupId === null || r.valueId === null))
+        ? "Bei einer neuen Variantengruppe die Gruppe und den Wert für die bestehenden Varianten wählen"
+        : undefined;
+    }
+    if (!isVariant) return undefined;
     if (options.some((o) => o.optionValueId === null)) return "Bei jeder Variantengruppe einen Wert wählen";
     const key = optionValuesKey(options.map((o) => o.optionValueId as number));
-    const twin =
-      options.length > 0
-        ? siblings.find((a) => optionValuesKey(a.options.map((o) => o.optionValueId)) === key)
-        : undefined;
-    if (twin) return `Die Variante ${twin.name} (${twin.code}) hat bereits dieselben Optionen`;
-    return undefined;
+    const twin = siblings.find((a) => optionValuesKey(a.options.map((o) => o.optionValueId)) === key);
+    if (!twin) return undefined;
+    if (twin.options.length === 0) return `${twin.name} (${twin.code}) ist bereits der Basisartikel ohne Optionen`;
+    return twin.active
+      ? `Diese Kombination gibt es schon: ${twin.name} (${twin.code})`
+      : `Diese Kombination gibt es schon: ${twin.name} (${twin.code}), gestrichen. Sie wird im Basisartikel wieder aufgenommen.`;
   }
+
+  // Shown while picking, so a variant isn't changed into another existing one.
+  const variantConflict = isVariant && !isBase ? optionsError() : undefined;
 
   function changeProductGroup(id: number) {
     setProductGroupId(id);
@@ -205,6 +302,7 @@ export function ArticleForm({
     else if (priceCents === null) nextErrors.price = "Ungültiger Preis, z.B. 12.50";
     if (discountPercent === null) nextErrors.discount = "Rabatt muss eine Zahl zwischen 0 und 100 sein";
     nextErrors.options = optionsError();
+    nextErrors.offer = offerError();
     setErrors(nextErrors);
     if (
       productGroupId === null ||
@@ -212,7 +310,8 @@ export function ArticleForm({
       priceCents === null ||
       discountPercent === null ||
       nextErrors.name ||
-      nextErrors.options
+      nextErrors.options ||
+      nextErrors.offer
     ) {
       return;
     }
@@ -231,12 +330,27 @@ export function ArticleForm({
       description: description.trim() ? description.trim() : null,
       isFinishing,
       priceCents,
-      stock,
+      stock: isBase ? 0 : stock,
       active,
       discontinued,
       discountPercent,
       componentLinks,
-      optionValueIds: options.map((o) => o.optionValueId as number),
+      optionValueIds: isVariant && !isBase ? options.map((o) => o.optionValueId as number) : [],
+      leaveVariantGroup,
+      baseOrderable: isBase && baseOrderable,
+      // Only values of the product's option groups, in case one was removed since.
+      baseOfferedValueIds: isBase
+        ? offeredIds.filter((id) => productOptionGroups.some((g) => valuesOf(g.optionGroupId).some((v) => v.id === id)))
+        : [],
+      productOptionGroups:
+        isBase && groupsChanged
+          ? groupRows.map((r) => ({ optionGroupId: r.optionGroupId as number, valueId: r.isNew ? r.valueId : null }))
+          : [],
+      variantStates: isBase
+        ? siblings
+            .filter((sibling) => isSiblingActive(sibling) !== sibling.active)
+            .map((sibling) => ({ articleId: sibling.id, active: isSiblingActive(sibling) }))
+        : [],
     });
   }
 
@@ -333,13 +447,15 @@ export function ArticleForm({
           />
         </FormField>
 
-        <FormField label="Bestand" htmlFor="article-stock">
+        {/* The base article is a placeholder for what is ordered: never any stock. */}
+        <FormField label={isBase ? "Bestand (Basisartikel: immer 0)" : "Bestand"} htmlFor="article-stock">
           <Input
             id="article-stock"
             type="text"
             inputMode="numeric"
-            value={stock}
+            value={isBase ? 0 : stock}
             onChange={(e) => setStock(parseNumericInput(e.target.value, stock))}
+            disabled={isBase}
           />
         </FormField>
 
@@ -362,100 +478,297 @@ export function ArticleForm({
         </div>
       </div>
 
-      {isVariant && (
+      {inProduct && (
         <div className="form-field">
-          <span className="field-label">Optionen</span>
-          <p className="muted">
-            Name auf Kasse, Beleg und Etikett: <strong>{variantName(name, options.map(valueText))}</strong>
-            {initial?.variantOriginCode === initial?.code
-              ? " · Dieser Artikel ist der Stammartikel."
-              : ` · Stammartikel: ${initial?.variantOriginCode}`}
-          </p>
-          {siblings.length > 0 && (
+          <span className="field-label">{isBase ? "Produkt" : "Optionen"}</span>
+          {isVariant && (
             <p className="muted">
-              Ein geänderter Name und die Reihenfolge der Variantengruppen (↑↓) gelten beim Speichern für alle{" "}
-              {siblings.length + 1} Varianten.
+              Name auf Kasse, Beleg und Etikett: <strong>{variantName(name, options.map(valueText))}</strong>
+              {isBase
+                ? " · Basisartikel des Produkts"
+                : initial?.variantOriginCode === initial?.code
+                  ? " · Dieser Artikel ist der Stammartikel."
+                  : ` · Stammartikel: ${initial?.variantOriginCode}`}
             </p>
           )}
-          {options.length > 0 && (
-            <div className="finishing-picker">
-              {options.map((option, index) => {
-                const group = optionGroups.find((g) => g.id === option.optionGroupId);
-                return (
-                  <div key={index} className="finishing-picker-row">
-                    <Select
-                      aria-label="Variantengruppe"
-                      value={option.optionGroupId === null ? "" : String(option.optionGroupId)}
-                      onValueChange={(value) => setOption(index, { optionGroupId: Number(value), optionValueId: null })}
-                      options={optionGroupChoices(
-                        optionGroups,
-                        option.optionGroupId,
-                        options.map((o) => o.optionGroupId),
+          {isVariant && siblings.length > 0 && (
+            <p className="muted">
+              Ein geänderter Name{isBase ? "" : " und die Reihenfolge der Variantengruppen (↑↓)"} gelten beim
+              Speichern für alle {siblings.length + 1} Artikel des Produkts.
+            </p>
+          )}
+          {isBase && (
+            <p className="muted">
+              Der Basisartikel bleibt ohne Optionen und gehört fest zum Produkt: In ihm wird festgelegt, was bestellt
+              werden kann und welche Varianten es noch gibt. Neue Varianten werden in der Artikelliste unter
+              «Varianten» angelegt.
+            </p>
+          )}
+          {isVariant && !isBase && (
+            <>
+              <p className="muted">
+                Variantengruppen und ihre Reihenfolge werden im Basisartikel festgelegt; hier nur die Werte dieser
+                Variante.
+              </p>
+              <div className="finishing-picker">
+                {options.map((option, index) => {
+                  const group = optionGroups.find((g) => g.id === option.optionGroupId);
+                  return (
+                    <div key={index} className="finishing-picker-row">
+                      <span className="product-option-group-name">{group?.name ?? "…"}</span>
+                      <Select
+                        aria-label={group?.name ?? "Wert"}
+                        value={option.optionValueId === null ? "" : String(option.optionValueId)}
+                        onValueChange={(value) => setOption(index, { ...option, optionValueId: Number(value) })}
+                        options={(group?.values ?? []).map((v) => ({ value: String(v.id), label: v.value }))}
+                        placeholder="Wert wählen"
+                        disabled={!group}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              {variantConflict && <p className="field-error">{variantConflict}</p>}
+            </>
+          )}
+          {isBase && productOptionGroups.length > 0 && (
+            <div className="form-field">
+              <span className="field-label">Variantengruppen</span>
+              <p className="muted">
+                Gelten für alle Varianten, in dieser Reihenfolge, z.B. «{variantName(name, groupRows.map(exampleValue))}».
+                Eine neue Variantengruppe erhält bei allen bestehenden Varianten den gewählten Wert; neue Varianten
+                werden dabei keine angelegt.
+              </p>
+              <div className="finishing-picker">
+                {groupRows.map((row, index) => {
+                  const group = optionGroups.find((g) => g.id === row.optionGroupId);
+                  return (
+                    <div key={index} className="finishing-picker-row">
+                      {row.isNew ? (
+                        <>
+                          <Select
+                            aria-label="Neue Variantengruppe"
+                            value={row.optionGroupId === null ? "" : String(row.optionGroupId)}
+                            onValueChange={(value) => setGroupRow(index, { optionGroupId: Number(value), valueId: null })}
+                            options={optionGroupChoices(
+                              optionGroups,
+                              row.optionGroupId,
+                              groupRows.map((r) => r.optionGroupId),
+                            )}
+                            placeholder="Variantengruppe wählen"
+                          />
+                          <Select
+                            aria-label="Wert für die bestehenden Varianten"
+                            value={row.valueId === null ? "" : String(row.valueId)}
+                            onValueChange={(value) => setGroupRow(index, { valueId: Number(value) })}
+                            options={(group?.values ?? []).map((v) => ({ value: String(v.id), label: v.value }))}
+                            placeholder="Wert für alle Varianten"
+                            disabled={!group}
+                          />
+                        </>
+                      ) : (
+                        <span className="product-option-group-name">{group?.name ?? "…"}</span>
                       )}
-                      placeholder="Variantengruppe wählen"
-                    />
-                    <Select
-                      aria-label="Wert"
-                      value={option.optionValueId === null ? "" : String(option.optionValueId)}
-                      onValueChange={(value) => setOption(index, { ...option, optionValueId: Number(value) })}
-                      options={(group?.values ?? []).map((v) => ({ value: String(v.id), label: v.value }))}
-                      placeholder="Wert wählen"
-                      disabled={!group}
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      aria-label="Nach vorne"
-                      onClick={() => moveOption(index, -1)}
-                      disabled={index === 0}
-                    >
-                      ↑
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      aria-label="Nach hinten"
-                      onClick={() => moveOption(index, 1)}
-                      disabled={index === options.length - 1}
-                    >
-                      ↓
-                    </Button>
-                    <Button type="button" variant="danger" size="sm" onClick={() => removeOption(index)}>
-                      Entfernen
-                    </Button>
-                  </div>
-                );
-              })}
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Nach vorne"
+                        onClick={() => moveGroupRow(index, -1)}
+                        disabled={index === 0}
+                      >
+                        ↑
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        aria-label="Nach hinten"
+                        onClick={() => moveGroupRow(index, 1)}
+                        disabled={index === groupRows.length - 1}
+                      >
+                        ↓
+                      </Button>
+                      {row.isNew && (
+                        <Button
+                          type="button"
+                          variant="danger"
+                          size="sm"
+                          onClick={() => setGroupRows((prev) => prev.filter((_, i) => i !== index))}
+                        >
+                          Entfernen
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+                <div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() =>
+                      setGroupRows((prev) => [...prev, { optionGroupId: null, valueId: null, isNew: true }])
+                    }
+                  >
+                    Variantengruppe hinzufügen
+                  </Button>
+                </div>
+              </div>
             </div>
           )}
-          <div>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => setOptions((prev) => [...prev, { optionGroupId: null, optionValueId: null }])}
-            >
-              Variantengruppe hinzufügen
-            </Button>
-          </div>
-          {options.length === 0 && (
-            <p className="muted">Ohne Optionen wird der Artikel beim Speichern aus den Varianten gelöst.</p>
+          {!isBase && (
+            <div className="form-field form-field-row">
+              <Checkbox
+                id="article-leave-variants"
+                checked={leaveVariantGroup}
+                onCheckedChange={(checked) => {
+                  setLeaveVariantGroup(checked);
+                  clearError("options");
+                }}
+              />
+              <label htmlFor="article-leave-variants">
+                Aus dem Produkt lösen: wird ein eigenständiger Artikel ohne Optionen mit dem Namen oben
+              </label>
+            </div>
           )}
-          {errors.options && <p className="field-error">{errors.options}</p>}
+          {errors.options && !variantConflict && <p className="field-error">{errors.options}</p>}
+
+          {isBase && (
+            <div className="form-field">
+              <span className="field-label">Auf Bestellung (über den Basisartikel)</span>
+              <div className="form-field form-field-row">
+                <Checkbox
+                  id="article-base-orderable"
+                  checked={baseOrderable}
+                  onCheckedChange={(checked) => {
+                    setBaseOrderable(checked);
+                    clearError("offer");
+                  }}
+                />
+                <label htmlFor="article-base-orderable">
+                  Bestellbar: Kombinationen ohne eigene Variante können im Auftrag bestellt werden
+                </label>
+              </div>
+              {/* The values only matter for an orderable base article; unticked, they are kept but hidden. */}
+              {baseOrderable && (
+                <>
+                  {productOptionGroups.length === 0 && (
+                    <p className="muted">Das Produkt hat noch keine Varianten und damit keine Variantengruppen.</p>
+                  )}
+                  <div className="offer-groups">
+                    {productOptionGroups.map((group) => {
+                      const values = valuesOf(group.optionGroupId);
+                      const ticked = values.filter((v) => offeredIds.includes(v.id)).length;
+                      const all = ticked === values.length;
+                      return (
+                        <div key={group.optionGroupId} className="offer-group">
+                          <div className="offer-group-head">
+                            <span className="offer-group-title">{group.name}</span>
+                            <span className="muted offer-group-count">
+                              {ticked} von {values.length}
+                            </span>
+                            {values.length > 1 && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => setOffered(values.map((v) => v.id), !all)}
+                              >
+                                {all ? "Keine" : "Alle"}
+                              </Button>
+                            )}
+                          </div>
+                          <div className="offer-group-values">
+                            {values.map((value) => (
+                              <label key={value.id} className="offer-value">
+                                <Checkbox
+                                  checked={offeredIds.includes(value.id)}
+                                  onCheckedChange={(checked) => setOffered([value.id], checked)}
+                                />
+                                <span>
+                                  {value.value}
+                                  {variantValueIds.has(value.id) && (
+                                    <span className="offer-value-hint">mit Varianten</span>
+                                  )}
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+              {errors.offer && <p className="field-error">{errors.offer}</p>}
+            </div>
+          )}
 
           {siblings.length > 0 && (
             <>
-              <span className="field-label">Weitere Varianten</span>
+              <span className="field-label">{isBase ? "Varianten" : "Weitere Artikel des Produkts"}</span>
+              {isBase && (
+                <p className="muted">
+                  Eine Variante, die es nicht mehr gibt, wird gestrichen: Sie wird inaktiv und bleibt für die Verkäufe
+                  und Statistik erhalten. Ihre Kombination kann weiterhin auf Bestellung angeboten werden.
+                </p>
+              )}
               <ul className="variant-siblings">
-                {siblings.map((sibling) => (
-                  <li key={sibling.id}>
-                    {sibling.name} <span className="muted">({formatArticleReference(sibling)})</span>
-                    {sibling.code === sibling.variantOriginCode && <span className="muted"> · Stammartikel</span>}
-                    {!sibling.active && <span className="muted"> · inaktiv</span>}
-                  </li>
-                ))}
+                {siblings.map((sibling) => {
+                  const active = isSiblingActive(sibling);
+                  return (
+                    <li key={sibling.id} className="variant-sibling">
+                      <div className="variant-sibling-label">
+                        <span className={active ? undefined : "variant-sibling-off"}>{sibling.name}</span>
+                        <span className="muted variant-sibling-meta">
+                          {formatArticleReference(sibling)}
+                          {sibling.options.length === 0 && " · Basisartikel"}
+                          {!active &&
+                            ` · gestrichen${
+                              isBase
+                                ? orderableAs(sibling)
+                                  ? ", auf Bestellung über den Basisartikel"
+                                  : ", nicht mehr erhältlich"
+                                : ""
+                            }`}
+                        </span>
+                        {isBase && sibling.options.length > 0 && !fitsStructure(sibling, structure) && (
+                          <span className="field-error variant-sibling-meta">
+                            Passt nicht zum Produkt: hat die Variantengruppen{" "}
+                            {sibling.options.map((o) => o.optionGroupName).join(", ")} statt{" "}
+                            {productOptionGroups.map((g) => g.name).join(", ")}. Im Auftrag nicht wählbar: in der
+                            Variante korrigieren oder sie aus dem Produkt lösen.
+                          </span>
+                        )}
+                      </div>
+                      {isBase && sibling.options.length > 0 && retiring !== sibling.id && (
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => (active ? setRetiring(sibling.id) : setSiblingActive(sibling, true))}
+                        >
+                          {active ? "Streichen" : "Wieder aufnehmen"}
+                        </Button>
+                      )}
+                      {retiring === sibling.id && (
+                        <div className="variant-sibling-retire">
+                          <span>Weiterhin auf Bestellung anbieten?</span>
+                          <Button type="button" size="sm" onClick={() => retire(sibling, true)}>
+                            Ja, auf Bestellung
+                          </Button>
+                          <Button type="button" variant="secondary" size="sm" onClick={() => retire(sibling, false)}>
+                            Nein, nicht mehr anbieten
+                          </Button>
+                          <Button type="button" variant="secondary" size="sm" onClick={() => setRetiring(null)}>
+                            Abbrechen
+                          </Button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}
@@ -534,7 +847,7 @@ export function ArticleForm({
       {errorMessage && <p className="field-error">{errorMessage}</p>}
 
       <div className="form-actions">
-        <Button type="submit" disabled={submitting}>
+        <Button type="submit" disabled={submitting || variantConflict !== undefined}>
           {initial ? "Speichern" : "Anlegen"}
         </Button>
         <Button type="button" variant="secondary" onClick={onCancel}>
