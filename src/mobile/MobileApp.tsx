@@ -12,7 +12,8 @@ import { formatPercent } from "../lib/money/discount";
 
 /** Articles are fetched again this often, so stock and prices stay current. */
 const REFRESH_MS = 60_000;
-const MAIN_TILL_ID = "main";
+/** Characters of a scanned code shown in a message; any QR code can be scanned, e.g. a long web address. */
+const SHOWN_CODE_LENGTH = 24;
 
 type Phase =
   | { kind: "loading" }
@@ -48,7 +49,8 @@ export function MobileApp() {
   const [articles, setArticles] = useState<PhoneArticle[]>([]);
   const [articlesAt, setArticlesAt] = useState<Date | null>(null);
   const [cart, setCartState] = useState<Cart>(loadCart);
-  const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  // Only problems: what was added shows in the list itself.
+  const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<PhoneSaleSent | null>(null);
   const [searching, setSearching] = useState(false);
@@ -71,7 +73,7 @@ export function MobileApp() {
       setPhase({ kind: "ended", message: err.message });
       return;
     }
-    setNotice({ text: err instanceof Error ? err.message : String(err), error: true });
+    setProblem(err instanceof Error ? err.message : String(err));
   }, []);
 
   const refresh = useCallback(async (): Promise<PhoneArticle[] | null> => {
@@ -134,13 +136,16 @@ export function MobileApp() {
   function addArticle(article: PhoneArticle) {
     updateCart((current) => addToCart(current, article.id));
     setSent(null);
-    setNotice({ text: `«${article.name}» hinzugefügt`, error: false });
+    setProblem(null);
   }
 
   function addByCode(code: string, list: PhoneArticle[]) {
     const article = findArticleByCode(list, code);
     if (article) addArticle(article);
-    else setNotice({ text: `Art-Nr. «${code}» nicht gefunden oder an der Kasse nicht verkäuflich`, error: true });
+    else {
+      const shown = code.length > SHOWN_CODE_LENGTH ? `${code.slice(0, SHOWN_CODE_LENGTH)}…` : code;
+      setProblem(`«${shown}» ist keine Artikelnummer dieser Kasse oder der Artikel ist nicht verkäuflich.`);
+    }
   }
 
   async function handlePhoto(event: ChangeEvent<HTMLInputElement>) {
@@ -148,11 +153,13 @@ export function MobileApp() {
     event.target.value = "";
     if (!file) return;
     setBusy(true);
-    setNotice(null);
+    setProblem(null);
     try {
       const [code, fresh] = await Promise.all([readQrCode(file), refresh()]);
       if (!code) {
-        setNotice({ text: "Kein QR-Code erkannt. Bitte näher und scharf fotografieren.", error: true });
+        setProblem(
+          "Kein QR-Code erkannt. Bitte mit etwa 20 cm Abstand fotografieren: Der Code darf klein sein, muss aber scharf sein. Zu nah stellt die Kamera nicht scharf.",
+        );
       } else {
         addByCode(code, fresh ?? articlesRef.current);
       }
@@ -170,16 +177,14 @@ export function MobileApp() {
 
   async function handleSend() {
     setBusy(true);
-    setNotice(null);
+    setProblem(null);
     try {
-      const tillId = session?.tills.some((till) => till.id === cart.tillId) ? cart.tillId : null;
       const result = await phoneApi.sendSale({
         label: cart.label.trim() || null,
         items: cart.items.map(({ articleId, quantity }) => ({ articleId, quantity })),
-        tillId,
       });
       setSent(result);
-      updateCart((current) => ({ ...EMPTY_CART, tillId: current.tillId }));
+      updateCart(() => EMPTY_CART);
       setSearching(false);
       setQuery("");
       void refresh();
@@ -209,8 +214,6 @@ export function MobileApp() {
   );
   const itemCount = cart.items.reduce((sum, item) => sum + item.quantity, 0);
   const results = searching && query.trim() ? articles.filter((a) => matchesArticleSearch(a, query)).slice(0, 20) : [];
-  const tills = session?.tills ?? [];
-  const tillId = tills.some((till) => till.id === cart.tillId) ? cart.tillId : MAIN_TILL_ID;
 
   return (
     <main className="m-page">
@@ -221,7 +224,7 @@ export function MobileApp() {
 
       {sent && (
         <div className="m-success">
-          Gesendet an «{sent.tillName}» als «{sent.title}». Dort abschliessen.
+          Gesendet als «{sent.title}». Der Verkauf ist an allen Kassen bereit.
         </div>
       )}
 
@@ -281,7 +284,7 @@ export function MobileApp() {
         </form>
       )}
 
-      {notice && <p className={notice.error ? "m-notice m-error" : "m-notice"}>{notice.text}</p>}
+      {problem && <p className="m-notice m-error">{problem}</p>}
 
       <ul className="m-cart">
         {cart.items.map((item) => {
@@ -348,21 +351,6 @@ export function MobileApp() {
           </span>
           <strong>CHF {formatChf(totalCents)}</strong>
         </div>
-        {tills.length > 1 && (
-          <label className="m-field m-inline">
-            <span>An Kasse</span>
-            <select value={tillId ?? MAIN_TILL_ID} onChange={(e) => {
-                const id = e.target.value;
-                updateCart((current) => ({ ...current, tillId: id }));
-              }}>
-              {tills.map((till) => (
-                <option key={till.id} value={till.id}>
-                  {till.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
         <button
           type="button"
           className="m-button m-primary m-wide"

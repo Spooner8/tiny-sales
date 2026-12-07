@@ -246,12 +246,8 @@ impl RemoteLink {
                         for event in batch.events {
                             match event.event {
                                 DeviceEvent::DataChanged => reload = true,
-                                DeviceEvent::OpenSale { till_id, from, sale } => {
-                                    if till_id == link.config.device_id {
-                                        let _ = link.app.emit(EVENT_OPEN_SALE, ReceivedOpenSale { from, sale });
-                                    } else {
-                                        let _ = link.app.emit(EVENT_OPEN_SALE_CHANGED, sale);
-                                    }
+                                DeviceEvent::OpenSale { from, sale } => {
+                                    let _ = link.app.emit(EVENT_OPEN_SALE, ReceivedOpenSale { from, sale });
                                 }
                                 DeviceEvent::OpenSaleChanged { origin, sale } => {
                                     if origin != link.config.device_id {

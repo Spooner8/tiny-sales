@@ -14,28 +14,14 @@ use crate::features::open_sale::model::OpenSale;
 use crate::features::open_sale::service::OpenSaleService;
 use crate::state::AppState;
 
-use super::hub::{hub, EVENT_OPEN_SALE, EVENT_OPEN_SALE_CHANGED};
+use super::hub::{hub, EVENT_OPEN_SALE};
 use super::model::{
-    open_sale_snapshot, DeviceEvent, DeviceKind, PairedDevice, PhoneArticle, PhoneSale, PhoneSaleSent, PhoneSession,
-    ReceivedOpenSale, Till, MAIN_TILL_ID,
+    open_sale_snapshot, DeviceEvent, PairedDevice, PhoneArticle, PhoneSale, PhoneSaleSent, PhoneSession,
+    ReceivedOpenSale,
 };
-use super::sharing::computer_name;
 
 const MAX_QUANTITY: i64 = 9999;
 const MAX_LABEL_LENGTH: usize = 60;
-
-/// The main till and the computers connected to it, where a phone can send a sale.
-fn tills(app: &AppHandle) -> Vec<Till> {
-    let mut tills = vec![Till { id: MAIN_TILL_ID.into(), name: computer_name() }];
-    tills.extend(
-        hub(app)
-            .devices()
-            .into_iter()
-            .filter(|device| device.kind == DeviceKind::Computer)
-            .map(|device| Till { id: device.id, name: device.name }),
-    );
-    tills
-}
 
 pub async fn session(app: &AppHandle, device: &PairedDevice) -> Result<PhoneSession, AppError> {
     let state = app.state::<AppState>();
@@ -43,7 +29,6 @@ pub async fn session(app: &AppHandle, device: &PairedDevice) -> Result<PhoneSess
     Ok(PhoneSession {
         device_name: device.name.clone(),
         shop_name: if shop_name.trim().is_empty() { "Tiny Sales".into() } else { shop_name },
-        tills: tills(app),
         expires_at: device.expires_at().unwrap_or_default(),
     })
 }
@@ -113,13 +98,9 @@ pub async fn open_phone_sale(pool: &SqlitePool, input: &PhoneSale) -> Result<Ope
     OpenSaleService::open_prepared(pool, label, &quantities).await
 }
 
+/// Opens the sale as a tab at every till, each with a notice: whoever is
+/// free completes it (only once, see `CLOSED_ELSEWHERE`).
 pub async fn send_sale(app: &AppHandle, device: &PairedDevice, input: PhoneSale) -> Result<PhoneSaleSent, AppError> {
-    let till_id = input.till_id.clone().filter(|id| !id.is_empty()).unwrap_or_else(|| MAIN_TILL_ID.into());
-    let till = tills(app)
-        .into_iter()
-        .find(|till| till.id == till_id)
-        .ok_or_else(|| AppError::Validation("Diese Kasse ist nicht mehr verbunden. Bitte eine andere wählen.".into()))?;
-
     let sale = {
         let state = app.state::<AppState>();
         let pool = state.pool().await?;
@@ -132,16 +113,10 @@ pub async fn send_sale(app: &AppHandle, device: &PairedDevice, input: PhoneSale)
     hub.persist(app)?;
     hub.status_changed(app);
 
-    // The chosen till gets a notice; every till shows the tab.
     let snapshot = open_sale_snapshot(&sale);
-    if till.id == MAIN_TILL_ID {
-        let _ = app.emit(EVENT_OPEN_SALE, ReceivedOpenSale { from: device.name.clone(), sale: snapshot.clone() });
-    } else {
-        let _ = app.emit(EVENT_OPEN_SALE_CHANGED, snapshot.clone());
-    }
-    hub.record(DeviceEvent::OpenSale { till_id: till.id.clone(), from: device.name.clone(), sale: snapshot });
+    let _ = app.emit(EVENT_OPEN_SALE, ReceivedOpenSale { from: device.name.clone(), sale: snapshot.clone() });
+    hub.record(DeviceEvent::OpenSale { from: device.name.clone(), sale: snapshot });
     Ok(PhoneSaleSent {
-        till_name: till.name,
         title: sale.label.clone().unwrap_or_else(|| format!("Verkauf {}", sale.number)),
     })
 }
@@ -173,7 +148,6 @@ mod tests {
         PhoneSale {
             label: Some("  Meier ".into()),
             items: items.iter().map(|&(article_id, quantity)| PhoneSaleItem { article_id, quantity }).collect(),
-            till_id: None,
         }
     }
 

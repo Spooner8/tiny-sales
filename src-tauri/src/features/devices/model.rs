@@ -163,8 +163,8 @@ pub struct RemoteStatus {
 pub enum DeviceEvent {
     /// Data changed on the main till or another computer: reload what is shown.
     DataChanged,
-    /// A phone sent a sale to the till `till_id`; the other tills show its tab too.
-    OpenSale { till_id: String, from: String, sale: OpenSaleSnapshot },
+    /// A phone sent a sale: every till shows its tab, with a notice.
+    OpenSale { from: String, sale: OpenSaleSnapshot },
     /// An open sale was opened or changed at the till with the id `origin`
     /// (see `MAIN_TILL_ID`): every other till shows it as stored now.
     OpenSaleChanged { origin: String, sale: OpenSaleSnapshot },
@@ -231,19 +231,11 @@ pub struct PhonePaired {
     pub token: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Till {
-    pub id: String,
-    pub name: String,
-}
-
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhoneSession {
     pub device_name: String,
     pub shop_name: String,
-    pub tills: Vec<Till>,
     pub expires_at: u64,
 }
 
@@ -277,15 +269,12 @@ pub struct PhoneSaleItem {
 pub struct PhoneSale {
     pub label: Option<String>,
     pub items: Vec<PhoneSaleItem>,
-    /// The till to send it to; the main till if empty.
-    pub till_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PhoneSaleSent {
-    pub till_name: String,
-    /// The tab the sale shows up as.
+    /// The tab the sale shows up as, at every till.
     pub title: String,
 }
 

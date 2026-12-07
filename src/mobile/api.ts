@@ -20,20 +20,13 @@ export interface PhoneArticle {
   reserved: number;
 }
 
-export interface Till {
-  id: string;
-  name: string;
-}
-
 export interface PhoneSession {
   deviceName: string;
   shopName: string;
-  tills: Till[];
   expiresAt: number;
 }
 
 export interface PhoneSaleSent {
-  tillName: string;
   title: string;
 }
 
@@ -89,6 +82,6 @@ export async function pair(secret: string, name: string): Promise<void> {
 export const phoneApi = {
   session: () => request<PhoneSession>("/api/phone/session"),
   articles: () => request<PhoneArticle[]>("/api/phone/articles"),
-  sendSale: (sale: { label: string | null; items: { articleId: number; quantity: number }[]; tillId: string | null }) =>
+  sendSale: (sale: { label: string | null; items: { articleId: number; quantity: number }[] }) =>
     request<PhoneSaleSent>("/api/phone/sales", { method: "POST", body: JSON.stringify(sale) }),
 };

@@ -237,7 +237,7 @@ function ConnectedToMain() {
       {remote.error && <p className="field-error">{remote.error}</p>}
       <p className="muted">
         Datensicherung, Excel-Import und -Export und die Wahl der Datenbank gibt es nur an der Hauptkasse. Handys
-        verbinden sich mit der Hauptkasse und können Verkäufe auch an diesen Computer schicken.
+        verbinden sich mit der Hauptkasse; was sie senden, erscheint an allen Kassen, auch hier.
       </p>
       {disconnect.error && <p className="field-error">{disconnect.error.message}</p>}
       <div className="form-actions">

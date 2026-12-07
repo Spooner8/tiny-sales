@@ -21,7 +21,7 @@ export function PhoneConnectDialog({ open, onClose }: PhoneConnectDialogProps) {
       {remote.connected ? (
         <p>
           Handys verbinden sich mit der Hauptkasse «{remote.mainName}». Dort unter «Handy verbinden» den QR-Code
-          scannen; beim Senden kann das Handy dann auch diese Kasse wählen.
+          scannen. Was ein Handy sendet, erscheint an allen Kassen, auch hier.
         </p>
       ) : (
         <>

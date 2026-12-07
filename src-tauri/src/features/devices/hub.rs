@@ -176,7 +176,8 @@ impl DeviceHub {
         }
     }
 
-    pub fn devices(&self) -> Vec<PairedDevice> {
+    #[cfg(test)]
+    fn devices(&self) -> Vec<PairedDevice> {
         self.lock().sharing.devices.clone()
     }
 

@@ -12,11 +12,9 @@ export interface Cart {
   /** Optional name of the sale, e.g. the customer's. */
   label: string;
   items: CartItem[];
-  /** The till to send it to; null for the main till. */
-  tillId: string | null;
 }
 
-export const EMPTY_CART: Cart = { label: "", items: [], tillId: null };
+export const EMPTY_CART: Cart = { label: "", items: [] };
 
 export function loadCart(): Cart {
   try {
@@ -27,7 +25,6 @@ export function loadCart(): Cart {
         items: stored.items.filter(
           (item: CartItem) => Number.isInteger(item.articleId) && Number.isInteger(item.quantity) && item.quantity > 0,
         ),
-        tillId: typeof stored.tillId === "string" ? stored.tillId : null,
       };
     }
   } catch {
