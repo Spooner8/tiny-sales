@@ -148,8 +148,8 @@ impl SaleRepository {
         for item in &prepared.items {
             sqlx::query(
                 "INSERT INTO sale_item (sale_id, article_id, quantity, list_price_cents, unit_price_cents, article_discount_percent,
-                                        line_discount_kind, line_discount_value, discount_cents, note)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                        line_discount_kind, line_discount_value, discount_cents, note, options)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(sale_id)
             .bind(item.article_id)
@@ -161,6 +161,7 @@ impl SaleRepository {
             .bind(item.line_discount_value)
             .bind(item.discount_cents)
             .bind(&item.note)
+            .bind(&item.options)
             .execute(&mut **tx)
             .await?;
 
@@ -246,7 +247,8 @@ impl SaleRepository {
 
     async fn find_items(pool: &SqlitePool, sale_id: i64) -> Result<Vec<SaleItemDetail>, AppError> {
         let items = sqlx::query_as::<_, SaleItemDetail>(
-            "SELECT sale_item.article_id as article_id, article.code as article_code, article.name as article_name,
+            "SELECT sale_item.article_id as article_id, article.code as article_code,
+                    article.name || COALESCE(' - ' || sale_item.options, '') as article_name,
                     article.internal_number as article_internal_number,
                     sale_item.quantity as quantity, sale_item.list_price_cents as list_price_cents,
                     sale_item.unit_price_cents as unit_price_cents,

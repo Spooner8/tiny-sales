@@ -220,6 +220,8 @@ pub struct PreparedSaleItem {
     pub line_discount_value: Option<f64>,
     pub discount_cents: i64,
     pub note: Option<String>,
+    /// The values picked for an ordered base article, e.g. "Grün / M".
+    pub options: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

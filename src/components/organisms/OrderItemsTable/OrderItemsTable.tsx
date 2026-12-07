@@ -30,6 +30,8 @@ export interface OrderLine {
   /** salePriceCents after the line discount. */
   unitPriceCents: number;
   note: string;
+  /** For a new line of a base article the values picked; saved lines keep theirs. */
+  optionValueIds: number[];
 }
 
 export interface OrderItemsTableProps {
@@ -128,28 +130,31 @@ export function OrderItemsTable({
               ) : (
                 lines.some((l) => l.discount) && <td>{line.discountDraft.kind === "none" ? "–" : discountLabel(line)}</td>
               )}
-              <td className="cart-quantity">
-                {editable && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onChangeQuantity(line.key, line.quantity - 1)}
-                  >
-                    −
-                  </Button>
-                )}
-                <span>{line.quantity}</span>
-                {editable && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onChangeQuantity(line.key, line.quantity + 1)}
-                  >
-                    +
-                  </Button>
-                )}
+              <td>
+                {/* Flex inside the cell: a flex cell would lose its row height. */}
+                <div className="cart-quantity">
+                  {editable && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onChangeQuantity(line.key, line.quantity - 1)}
+                    >
+                      −
+                    </Button>
+                  )}
+                  <span>{line.quantity}</span>
+                  {editable && (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => onChangeQuantity(line.key, line.quantity + 1)}
+                    >
+                      +
+                    </Button>
+                  )}
+                </div>
               </td>
               <td>{formatChf(line.unitPriceCents * line.quantity)} CHF</td>
               {editable && (

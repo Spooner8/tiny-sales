@@ -30,6 +30,13 @@ impl SaleService {
             let article = ArticleRepository::find_by_id(pool, item.article_id)
                 .await?
                 .ok_or_else(|| AppError::NotFound(format!("Artikel {} nicht gefunden", item.article_id)))?;
+            // Its options are picked in an order.
+            if article.variant_group_id.is_some() && article.options.is_empty() {
+                return Err(AppError::Validation(format!(
+                    "«{}» ist ein Basisartikel und kann nur über einen Auftrag verkauft werden",
+                    article.name
+                )));
+            }
             // No stock check: an article physically at the counter exists, so a
             // lower system stock is a counting error that the sale corrects
             // (see SaleRepository::create).
@@ -45,6 +52,7 @@ impl SaleService {
                 line_discount_value,
                 discount_cents: 0,
                 note: None,
+                options: None,
             });
         }
 
@@ -299,6 +307,7 @@ mod tests {
             line_discount_value: None,
             discount_cents: 0,
             note: None,
+            options: None,
         }
     }
 

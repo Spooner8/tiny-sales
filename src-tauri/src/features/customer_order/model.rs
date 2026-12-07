@@ -31,6 +31,9 @@ pub struct CustomerOrderItem {
     /// sale_price_cents after the line discount.
     pub unit_price_cents: i64,
     pub note: Option<String>,
+    /// The values picked for an ordered base article, e.g. "Grün / M";
+    /// `article_name` includes them.
+    pub options: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -67,6 +70,10 @@ pub struct SaveCustomerOrderItem {
     pub quantity: i64,
     pub discount: Option<LineDiscountInput>,
     pub note: Option<String>,
+    /// For a new line of a product's base article: one offered value per
+    /// option group of the product. Saved lines keep theirs.
+    #[serde(default)]
+    pub option_value_ids: Vec<i64>,
 }
 
 /// Full state of an order; saving replaces its lines. Without id, a new
@@ -116,6 +123,7 @@ pub struct CustomerOrderItemRecord {
     pub line_discount_kind: Option<String>,
     pub line_discount_value: Option<f64>,
     pub note: Option<String>,
+    pub options: Option<String>,
 }
 
 /// A stored order, as the repository returns it.
@@ -151,4 +159,5 @@ pub struct PreparedOrderItem {
     pub line_discount_kind: Option<&'static str>,
     pub line_discount_value: Option<f64>,
     pub note: Option<String>,
+    pub options: Option<String>,
 }

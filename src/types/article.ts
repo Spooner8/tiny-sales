@@ -42,10 +42,14 @@ export interface Article {
   variantGroupId: number | null;
   /** The group's name without options; `name` is this plus the option values. */
   variantBaseName: string | null;
-  /** Number of the group's first article, the one the variants were made from ("Stammartikel"). */
+  /** Number of the product's "Stammartikel": its base article without options, or else its first article. */
   variantOriginCode: string | null;
-  /** In display order; empty unless the article is a variant. */
+  /** In display order; empty for a stand-alone article and for a product's base article. */
   options: ArticleOption[];
+  /** Whether the product's base article can be ordered; false for an article on its own. */
+  baseOrderable: boolean;
+  /** The values the product's base article can be ordered in, by option group and in its order. */
+  baseOfferedOptions: ArticleOption[];
 }
 
 export interface NewArticleComponentLink {
@@ -69,7 +73,7 @@ export interface NewArticle {
 
 export interface UpdateArticle {
   id: number;
-  /** For a variant (non-empty `optionValueIds`) the base name shared by all variants. */
+  /** For an article of a product (variant or base article) the base name shared by all of them. */
   name: string;
   productGroupId: number;
   productSubgroupId: number;
@@ -82,12 +86,24 @@ export interface UpdateArticle {
   discontinued: boolean;
   discountPercent: number;
   componentLinks: NewArticleComponentLink[];
-  /** Option values in display order, at most one per option group; none takes the article out of its variants. */
+  /** Option values in display order, at most one per option group; none makes a variant the base article. */
   optionValueIds: number[];
+  /** Takes the article out of its product; it keeps no options. */
+  leaveVariantGroup: boolean;
+  /** For a base article: whether it can be ordered, and in which values of the product's option groups. */
+  baseOrderable: boolean;
+  baseOfferedValueIds: number[];
+  /** For a base article: variants of its product taken off (inactive, kept for the history) or taken up again. */
+  variantStates: { articleId: number; active: boolean }[];
+  /**
+   * For a base article: the product's option groups in their new order (none: unchanged); a group new to
+   * the product comes with the value all its variants get.
+   */
+  productOptionGroups: { optionGroupId: number; valueId: number | null }[];
 }
 
 export interface NewArticleVariant {
-  /** One value per source option, of the same option group and in the same order. */
+  /** One value per option group of the product, in its order; none is the product's base article. */
   optionValueIds: number[];
   internalNumber: string | null;
   priceCents: number;
@@ -98,7 +114,7 @@ export interface NewArticleVariant {
 export interface NewArticleVariants {
   sourceArticleId: number;
   baseName: string;
-  /** The source's own values; their option groups apply to every new variant. */
+  /** The source's own values as they stay; none makes it (or keeps it) the base article. */
   sourceOptionValueIds: number[];
   variants: NewArticleVariant[];
 }

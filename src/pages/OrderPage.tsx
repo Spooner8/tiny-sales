@@ -14,6 +14,7 @@ import { OrderItemsTable } from "../components/organisms/OrderItemsTable";
 import type { OrderLine } from "../components/organisms/OrderItemsTable";
 import { useArticlesQuery } from "../hooks/useArticles";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
+import { useOptionGroupsQuery } from "../hooks/useOptionGroups";
 import {
   useCompleteCustomerOrder,
   useCustomerOrderQuery,
@@ -23,6 +24,8 @@ import {
 } from "../hooks/useCustomerOrders";
 import { useCreateCustomer, useCustomersQuery } from "../hooks/useCustomers";
 import { findArticleByCode } from "../lib/articleCode";
+import { isBaseArticle } from "../lib/articleVariant";
+import type { PickedOption } from "../lib/articleVariant";
 import { confirmAction } from "../lib/confirm";
 import {
   formatDate,
@@ -37,6 +40,7 @@ import { formatChf } from "../lib/money/change";
 import { EMPTY_SALE_DISCOUNT, formatPercent } from "../lib/money/discount";
 import type { LineDiscountDraft, SaleDiscountDraft } from "../lib/money/discount";
 import type { Article } from "../types/article";
+import type { OptionGroup } from "../types/optionGroup";
 import { customerLabel } from "../types/customer";
 import type { Customer } from "../types/customer";
 import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "../types/customerOrder";
@@ -47,6 +51,8 @@ import type { PaymentMethod } from "../types/sale";
 
 const STATUS_OPTIONS = ORDER_STATUSES.map((s) => ({ value: s, label: ORDER_STATUS_LABELS[s] }));
 const PAYMENT_METHOD_OPTIONS = ORDER_PAYMENT_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }));
+
+const NO_OPTION_GROUPS: OptionGroup[] = [];
 
 /** "/orders/new" creates an order, "/orders/42" edits order 42. */
 export function OrderPage() {
@@ -90,7 +96,7 @@ function snapshot(
     status,
     paymentMethod,
     discountDraft,
-    lines: lines.map((l) => [l.id, l.articleId, l.quantity, l.discountDraft, l.note.trim()]),
+    lines: lines.map((l) => [l.id, l.articleId, l.articleName, l.quantity, l.discountDraft, l.note.trim()]),
   });
 }
 
@@ -101,6 +107,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
   const deleteMutation = useDeleteCustomerOrder();
   const statusMutation = useSetCustomerOrderStatus();
   const createCustomer = useCreateCustomer();
+  const { data: optionGroups } = useOptionGroupsQuery();
 
   const [customerId, setCustomerId] = useState<number | null>(order?.customerId ?? null);
   const [status, setStatus] = useState<OrderStatus>(order?.status ?? "open");
@@ -146,14 +153,20 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
     setFormError(null);
   }
 
-  function addArticle(article: Article) {
+  function addArticle(article: Article, options: PickedOption[] = []) {
+    const line = lineFromArticle(article, options);
     changeLines((prev) => {
-      // Another piece of the same article without note or discount goes on
-      // the same line; otherwise it gets its own, e.g. for another note.
+      // Another piece of the same article (in the same options) without note
+      // or discount goes on the same line; otherwise it gets its own, e.g.
+      // for another note.
       const index = prev.findIndex(
-        (l) => l.articleId === article.id && !l.note.trim() && l.discountDraft.kind === "none",
+        (l) =>
+          l.articleId === article.id &&
+          l.articleName === line.articleName &&
+          !l.note.trim() &&
+          l.discountDraft.kind === "none",
       );
-      if (index < 0) return [...prev, lineFromArticle(article)];
+      if (index < 0) return [...prev, line];
       return prev.map((l, i) => (i === index ? { ...l, quantity: l.quantity + 1 } : l));
     });
   }
@@ -170,7 +183,9 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
   useBarcodeScanner(
     (code) => {
       const match = findArticleByCode(activeArticles, code);
-      if (match) {
+      if (match && isBaseArticle(match)) {
+        setScanError(`«${match.name}» ist ein Basisartikel: unter «Variante wählen» die Optionen wählen`);
+      } else if (match) {
         addArticle(match);
         setScanError(null);
       } else {
@@ -201,6 +216,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
         quantity: l.quantity,
         discount: l.discount,
         note: l.note.trim() ? l.note.trim() : null,
+        optionValueIds: l.optionValueIds,
       })),
     };
   }
@@ -350,11 +366,21 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
 
       <h2 className="order-section-title">Artikel</h2>
       {/* Stock for information only, e.g. to estimate delivery: orders don't reserve it. */}
-      {!completed && <ArticlePicker articles={activeArticles} onAdd={addArticle} showStock />}
+      {!completed && (
+        <ArticlePicker
+          articles={activeArticles}
+          onAdd={addArticle}
+          showStock
+          chooseVariants={{ optionGroups: optionGroups ?? NO_OPTION_GROUPS }}
+        />
+      )}
       {scanError && <p className="field-error">{scanError}</p>}
       <OrderItemsTable
         lines={lines}
-        stockByArticle={completed ? undefined : new Map((articles ?? []).map((a) => [a.id, a.stock]))}
+        stockByArticle={
+          // A base article (ordered in options) has no stock to show.
+          completed ? undefined : new Map((articles ?? []).filter((a) => !isBaseArticle(a)).map((a) => [a.id, a.stock]))
+        }
         onChangeQuantity={completed ? undefined : changeQuantity}
         onChangeDiscount={
           completed

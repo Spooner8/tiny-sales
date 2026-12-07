@@ -5,6 +5,7 @@ use sqlx::SqlitePool;
 
 use crate::error::AppError;
 use crate::features::article::repository::ArticleRepository;
+use crate::features::article::service::ArticleService;
 use crate::features::company_profile::repository::CompanyProfileRepository;
 use crate::features::customer::repository::CustomerRepository;
 use crate::features::invoice::repository::InvoiceRepository;
@@ -72,19 +73,28 @@ impl CustomerOrderService {
                 .id
                 .and_then(|id| existing.get(&id))
                 .filter(|saved| saved.article_id == item.article_id && kept_ids.insert(saved.id));
-            let (id, list_price_cents, sale_price_cents, article_discount_percent, article_name) = match saved {
+            let (id, list_price_cents, sale_price_cents, article_discount_percent, article_name, options) = match saved {
                 Some(saved) => (
                     Some(saved.id),
                     saved.list_price_cents,
                     saved.sale_price_cents,
                     saved.article_discount_percent,
                     saved.article_name.clone(),
+                    saved.options.clone(),
                 ),
                 None => {
                     let article = ArticleRepository::find_by_id(pool, item.article_id)
                         .await?
                         .ok_or_else(|| AppError::NotFound(format!("Artikel {} nicht gefunden", item.article_id)))?;
-                    (None, article.total_price_cents, article.sale_price_cents, article.discount_percent, article.name)
+                    let options = ArticleService::ordered_options(pool, &article, &item.option_value_ids).await?;
+                    (
+                        None,
+                        article.total_price_cents,
+                        article.sale_price_cents,
+                        article.discount_percent,
+                        article.name,
+                        options,
+                    )
                 }
             };
             let (unit_price_cents, line_discount_kind, line_discount_value) =
@@ -99,6 +109,7 @@ impl CustomerOrderService {
                 line_discount_value,
                 discount_cents: 0,
                 note: None,
+                options: None,
             });
             order_items.push(PreparedOrderItem {
                 id,
@@ -110,6 +121,7 @@ impl CustomerOrderService {
                 line_discount_kind,
                 line_discount_value,
                 note: item.note.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()),
+                options,
             });
         }
         // Checked now, so the order can be completed later as it was saved.
@@ -176,6 +188,7 @@ impl CustomerOrderService {
                 line_discount_value,
                 discount_cents: 0,
                 note: item.note,
+                options: item.options,
             });
         }
         // The rate in force when the order is completed, i.e. delivered.
@@ -240,6 +253,7 @@ impl CustomerOrderService {
                 line_discount_value: None,
                 discount_cents: 0,
                 note: None,
+                options: None,
             });
             order_items.push(CustomerOrderItem {
                 id: item.id,
@@ -254,6 +268,7 @@ impl CustomerOrderService {
                 discount,
                 unit_price_cents,
                 note: item.note,
+                options: item.options,
             });
         }
         let subtotal_cents: i64 = priced_items.iter().map(|i| i.unit_price_cents * i.quantity).sum();
@@ -355,7 +370,7 @@ mod tests {
     }
 
     fn line(id: Option<i64>, quantity: i64, discount: Option<LineDiscountInput>, note: Option<&str>) -> SaveCustomerOrderItem {
-        SaveCustomerOrderItem { id, article_id: 1, quantity, discount, note: note.map(Into::into) }
+        SaveCustomerOrderItem { id, article_id: 1, quantity, discount, note: note.map(Into::into), option_value_ids: Vec::new() }
     }
 
     fn complete(order_id: i64, payment_method: PaymentMethod) -> CompleteCustomerOrder {
@@ -364,6 +379,63 @@ mod tests {
 
     async fn sale_count(pool: &SqlitePool) -> i64 {
         sqlx::query_scalar("SELECT COUNT(*) FROM sale").fetch_one(pool).await.unwrap()
+    }
+
+    #[test]
+    fn a_base_article_is_ordered_in_offered_values_only_if_orderable() {
+        with_pool(async |pool| {
+            sqlx::raw_sql(
+                "INSERT INTO option_group (id, name) VALUES (1, 'Farbe'), (2, 'Grösse');
+                 INSERT INTO option_value (id, option_group_id, value, position)
+                     VALUES (1, 1, 'Rot', 0), (2, 1, 'Grün', 1), (3, 1, 'Gelb', 2), (4, 2, 'M', 0), (5, 2, 'XS', 1);
+                 INSERT INTO article_variant_group (id, base_name) VALUES (1, 'Arden');
+                 INSERT INTO article (id, code, name, product_group_id, product_subgroup_id, price_cents, stock, variant_group_id)
+                     VALUES (2, 'B1', 'Arden', 1, 1, 3000, 0, 1), (3, 'R1', 'Arden - Rot / M', 1, 1, 3200, 4, 1);
+                 INSERT INTO article_option_value (article_id, position, option_value_id) VALUES (3, 0, 1), (3, 1, 4);",
+            )
+            .execute(pool)
+            .await
+            .unwrap();
+            let base = |ids: &[i64]| SaveCustomerOrderItem {
+                id: None,
+                article_id: 2,
+                quantity: 1,
+                discount: None,
+                note: None,
+                option_value_ids: ids.to_vec(),
+            };
+            let save = async |items| CustomerOrderService::save(pool, order(None, PaymentMethod::Cash, items)).await;
+
+            let err = save(vec![base(&[2, 4])]).await.unwrap_err().to_string();
+            assert!(err.contains("nicht bestellbar"), "{err}");
+
+            sqlx::raw_sql(
+                "UPDATE article_variant_group SET base_orderable = 1;
+                 INSERT INTO article_variant_group_offered_value (variant_group_id, option_value_id) VALUES (1, 2), (1, 4);",
+            )
+            .execute(pool)
+            .await
+            .unwrap();
+            assert!(save(vec![base(&[3, 4])]).await.is_err(), "Gelb isn't offered");
+            assert!(save(vec![base(&[2, 5])]).await.is_err(), "XS isn't offered");
+            assert!(save(vec![base(&[2])]).await.is_err(), "no size");
+            assert!(save(vec![base(&[])]).await.is_err());
+
+            // In the product's order, whatever the order picked in.
+            let saved = save(vec![base(&[4, 2])]).await.unwrap();
+            assert_eq!(saved.items[0].article_name, "Arden - Grün / M");
+            assert_eq!(saved.items[0].options.as_deref(), Some("Grün / M"));
+            // A saved line keeps its options.
+            let again = SaveCustomerOrderItem { id: Some(saved.items[0].id), ..base(&[]) };
+            let saved = CustomerOrderService::save(pool, order(Some(saved.id), PaymentMethod::Cash, vec![again]))
+                .await
+                .unwrap();
+            assert_eq!(saved.items[0].article_name, "Arden - Grün / M");
+
+            let completed = CustomerOrderService::complete(pool, complete(saved.id, PaymentMethod::Card)).await.unwrap();
+            assert_eq!(completed.sale.items[0].article_name, "Arden - Grün / M");
+            assert_eq!(completed.sale.items[0].unit_price_cents, 3000);
+        });
     }
 
     #[test]

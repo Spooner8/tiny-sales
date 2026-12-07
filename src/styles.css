@@ -490,9 +490,32 @@
 
 /* Other variants of the article, in the article form. */
 .variant-siblings {
+  list-style: none;
   margin: 0;
-  padding-left: 18px;
+  padding: 0;
   font-size: 14px;
+  border-top: 1px solid var(--border);
+}
+
+/* Name and details on the left, the action lined up on the right. */
+.variant-sibling {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 8px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+.variant-sibling-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.variant-sibling-meta {
+  font-size: 12px;
 }
 
 /* Option groups and generated rows in the "Varianten erstellen" window. */
@@ -523,6 +546,77 @@
   align-items: center;
   gap: 6px 14px;
   font-size: 14px;
+}
+
+/* Values a base article is offered in: one block per option group. */
+.offer-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.offer-group {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px 12px;
+}
+
+.offer-group-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.offer-group-title {
+  font-weight: 600;
+}
+
+.offer-group-count {
+  font-size: 12px;
+  margin-right: auto;
+}
+
+.offer-group-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px 16px;
+}
+
+.offer-value {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.offer-value-hint {
+  display: block;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.product-option-group-name {
+  min-width: 140px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.variant-row-existing td {
+  color: var(--muted-foreground);
+}
+
+.variant-sibling-off {
+  text-decoration: line-through;
+}
+
+.variant-sibling-retire {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 
 .variant-trait-value {
@@ -1025,12 +1119,61 @@
   box-shadow: var(--shadow-soft);
 }
 
+/* Name, price and button in fixed columns, so the prices line up. */
 .article-picker-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, auto) auto;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 6px 4px;
+}
+
+.article-picker-result > .price-tag {
+  justify-self: end;
+}
+
+.article-picker-result > button:last-child {
+  grid-column: 3;
+}
+
+.variant-chooser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  box-shadow: var(--shadow-soft);
+}
+
+.variant-chooser-head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 6px 4px;
+}
+
+.variant-chooser-head > button {
+  margin-left: auto;
+}
+
+.variant-chooser-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.variant-chooser-option {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 180px;
+}
+
+.variant-chooser-base {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
 }
 
 .price-tag {
@@ -2383,8 +2526,9 @@
   gap: 10px;
 }
 
+/* Wide enough for the longest label («Variantengruppen»), so the buttons line up. */
 .excel-exchange-label {
-  min-width: 70px;
+  min-width: 150px;
   font-size: 14px;
   font-weight: 600;
 }
