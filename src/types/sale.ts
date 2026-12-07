@@ -45,11 +45,8 @@ export interface SaleItemDetail {
   unitPriceCents: number;
   /** Article promotion in percent at the time of sale (0 = none). */
   articleDiscountPercent: number;
-  /**
-   * Set when a line discount was given. "price" (a new unit price) only
-   * occurs on sales from before line discounts became amounts off.
-   */
-  lineDiscountKind: LineDiscount["kind"] | "price" | null;
+  /** Set when a line discount or a new unit price ("price") was given. */
+  lineDiscountKind: LineDiscount["kind"] | null;
   /** The percentage, the amount off per unit or the new unit price in Rappen. */
   lineDiscountValue: number | null;
   /** quantity * unitPriceCents, before the sale discount. */
@@ -131,7 +128,11 @@ export interface NewSaleItem {
 }
 
 /** Discount on one line: percent off the current price, or an amount off per unit in Rappen. */
-export type LineDiscount = { kind: "percent"; value: number } | { kind: "amount"; value: number };
+/** Percent off, an amount off per unit, or the unit price typed over the article's (Rappen). */
+export type LineDiscount =
+  | { kind: "percent"; value: number }
+  | { kind: "amount"; value: number }
+  | { kind: "price"; value: number };
 
 export interface NewSale {
   items: NewSaleItem[];

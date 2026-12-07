@@ -17,9 +17,20 @@ export interface SelectProps {
   placeholder?: string;
   disabled?: boolean;
   className?: string;
+  /** For a select without a visible label, e.g. in a table row. */
+  "aria-label"?: string;
 }
 
-export function Select({ id, value, onValueChange, options, placeholder, disabled, className }: SelectProps) {
+export function Select({
+  id,
+  value,
+  onValueChange,
+  options,
+  placeholder,
+  disabled,
+  className,
+  "aria-label": ariaLabel,
+}: SelectProps) {
   return (
     <BaseSelect.Root
       value={value === "" ? null : value}
@@ -29,6 +40,7 @@ export function Select({ id, value, onValueChange, options, placeholder, disable
     >
       <BaseSelect.Trigger
         id={id}
+        aria-label={ariaLabel}
         className={cn(
           "flex h-10 w-full items-center justify-between rounded-xl border border-input bg-card px-3.5 py-2 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
           className,

@@ -13,6 +13,7 @@ import { LabelsPage } from "./pages/LabelsPage";
 import { LabelTemplatesPage } from "./pages/LabelTemplatesPage";
 import { OrderCheckoutPage } from "./pages/OrderCheckoutPage";
 import { OrderPage } from "./pages/OrderPage";
+import { OptionGroupsPage } from "./pages/OptionGroupsPage";
 import { OrdersPage } from "./pages/OrdersPage";
 import { ProductGroupsPage } from "./pages/ProductGroupsPage";
 import { ProductSubgroupsPage } from "./pages/ProductSubgroupsPage";
@@ -110,6 +111,12 @@ const productSubgroupsRoute = createRoute({
   component: ProductSubgroupsPage,
 });
 
+const optionGroupsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/option-groups",
+  component: OptionGroupsPage,
+});
+
 const labelsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/labels",
@@ -152,6 +159,7 @@ const routeTree = rootRoute.addChildren([
   articleRoute,
   productGroupsRoute,
   productSubgroupsRoute,
+  optionGroupsRoute,
   labelsRoute,
   labelTemplatesRoute,
   salesRoute,

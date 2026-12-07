@@ -421,6 +421,41 @@ mod tests {
     }
 
     #[test]
+    fn free_text_options_become_option_groups() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let pool = memory_pool().await;
+            migrator_up_to(9).run(&pool).await.unwrap();
+            sqlx::raw_sql(
+                "INSERT INTO product_group (id, name) VALUES (1, 'Shirts');
+                 INSERT INTO article (id, code, name, product_group_id, price_cents) VALUES (1, 'A', 'a', 1, 100), (2, 'B', 'b', 1, 100);
+                 INSERT INTO article_option (article_id, position, name, value)
+                     VALUES (1, 0, 'Farbe', 'Rot'), (1, 1, 'Grösse', 'M'), (2, 0, 'farbe', 'rot'), (2, 1, 'Grösse', 'L');",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            migrate(&pool, Path::new("unused.db")).await.unwrap();
+
+            let options: Vec<(i64, String, String)> = sqlx::query_as(
+                "SELECT article_option_value.article_id, option_group.name, option_value.value
+                 FROM article_option_value
+                 JOIN option_value ON option_value.id = article_option_value.option_value_id
+                 JOIN option_group ON option_group.id = option_value.option_group_id
+                 ORDER BY article_option_value.article_id, article_option_value.position",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            let expected = [(1, "Farbe", "Rot"), (1, "Grösse", "M"), (2, "Farbe", "Rot"), (2, "Grösse", "L")];
+            let expected: Vec<(i64, String, String)> =
+                expected.iter().map(|(id, name, value)| (*id, name.to_string(), value.to_string())).collect();
+            assert_eq!(options, expected, "differently cased spellings are merged");
+            let groups: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM option_group").fetch_one(&pool).await.unwrap();
+            assert_eq!(groups, 2);
+        });
+    }
+
+    #[test]
     fn database_of_a_newer_app_is_refused() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let pool = memory_pool().await;

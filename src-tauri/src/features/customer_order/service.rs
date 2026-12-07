@@ -299,11 +299,7 @@ fn line_discount(item: &CustomerOrderItemRecord) -> Option<LineDiscountInput> {
     match (item.line_discount_kind.as_deref(), item.line_discount_value) {
         (Some("percent"), Some(value)) => Some(LineDiscountInput::Percent { value }),
         (Some("amount"), Some(value)) => Some(LineDiscountInput::Amount { value: value.round() as i64 }),
-        // Lines saved while a line discount was a new unit price.
-        (Some("price"), Some(value)) => {
-            let amount = item.sale_price_cents - value.round() as i64;
-            (amount > 0).then_some(LineDiscountInput::Amount { value: amount })
-        }
+        (Some("price"), Some(value)) => Some(LineDiscountInput::Price { value: value.round() as i64 }),
         _ => None,
     }
 }

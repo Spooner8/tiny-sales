@@ -1,3 +1,5 @@
+import { matchesText } from "./search";
+
 /**
  * Turns typed or scanned input into a stored article number: not case
  * sensitive, ignores spaces and the "ART-" prefix that labels printed before
@@ -20,19 +22,19 @@ export function formatArticleCode(code: string): string {
 
 /**
  * Free-text article search over name, article number (also typed with the
- * old "ART-" prefix) and internal number - not case sensitive.
+ * old "ART-" prefix) and internal number - not case sensitive, with "*" as a
+ * wildcard in name and internal number (see matchesText).
  */
 export function matchesArticleSearch(
   article: { name: string; code: string; internalNumber: string | null },
   query: string,
 ): boolean {
-  const text = query.trim().toLowerCase();
-  if (!text) return false;
+  if (!query.replace(/\*/g, "").trim()) return false;
   const code = normalizeArticleCode(query).toLowerCase();
   return (
-    article.name.toLowerCase().includes(text) ||
+    matchesText(article.name, query) ||
     (code !== "" && article.code.toLowerCase().includes(code)) ||
-    (article.internalNumber?.toLowerCase().includes(text) ?? false)
+    (article.internalNumber !== null && matchesText(article.internalNumber, query))
   );
 }
 

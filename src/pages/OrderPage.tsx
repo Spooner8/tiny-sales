@@ -349,10 +349,12 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
       </div>
 
       <h2 className="order-section-title">Artikel</h2>
-      {!completed && <ArticlePicker articles={activeArticles} onAdd={addArticle} />}
+      {/* Stock for information only, e.g. to estimate delivery: orders don't reserve it. */}
+      {!completed && <ArticlePicker articles={activeArticles} onAdd={addArticle} showStock />}
       {scanError && <p className="field-error">{scanError}</p>}
       <OrderItemsTable
         lines={lines}
+        stockByArticle={completed ? undefined : new Map((articles ?? []).map((a) => [a.id, a.stock]))}
         onChangeQuantity={completed ? undefined : changeQuantity}
         onChangeDiscount={
           completed

@@ -321,7 +321,7 @@ fn changes_of(customer: &Customer, active: bool, new: &NewCustomer) -> Vec<Strin
 }
 
 async fn load_plan(pool: &SqlitePool, path: &Path) -> Result<Plan, AppError> {
-    let rows = workbook::read_sheet(path, SHEET, &HEADERS)?;
+    let rows = workbook::read_sheet(path, SHEET, &HEADERS, &[])?;
     let customers = CustomerRepository::list(pool).await?;
     Ok(plan(&rows, &customers))
 }

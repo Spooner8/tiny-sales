@@ -161,6 +161,9 @@ pub enum LineDiscountInput {
     Percent { value: f64 },
     /// Amount off the current (promotion) price per unit, in Rappen.
     Amount { value: i64 },
+    /// The unit price typed over the article's price, in Rappen. It may be
+    /// higher, e.g. for a custom job.
+    Price { value: i64 },
 }
 
 #[derive(Debug, Deserialize)]

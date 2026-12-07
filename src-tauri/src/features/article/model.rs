@@ -13,6 +13,17 @@ pub struct ArticleComponentDetail {
     pub price_cents: i64,
 }
 
+/// One option of a variant, e.g. Farbe = Rot: a value of an option group
+/// ("Variantengruppe").
+#[derive(Debug, Clone, PartialEq, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ArticleOption {
+    pub option_group_id: i64,
+    pub option_group_name: String,
+    pub option_value_id: i64,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Article {
@@ -40,6 +51,15 @@ pub struct Article {
     /// What is actually charged: total_price_cents after the promotion,
     /// rounded to 5 Rappen.
     pub sale_price_cents: i64,
+    /// Shared by all variants of one product; None for a stand-alone article.
+    pub variant_group_id: Option<i64>,
+    /// The group's name without options; `name` is this plus the option values.
+    pub variant_base_name: Option<String>,
+    /// Number of the group's first article, the one the variants were made
+    /// from ("Stammartikel").
+    pub variant_origin_code: Option<String>,
+    /// In display order; empty unless the article is a variant.
+    pub options: Vec<ArticleOption>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -69,6 +89,8 @@ pub struct NewArticle {
 #[serde(rename_all = "camelCase")]
 pub struct UpdateArticle {
     pub id: i64,
+    /// For a variant (non-empty `option_value_ids`) the base name shared by all
+    /// variants; the stored name is built from it and the option values.
     pub name: String,
     pub product_group_id: i64,
     pub product_subgroup_id: i64,
@@ -81,4 +103,59 @@ pub struct UpdateArticle {
     pub discontinued: bool,
     pub discount_percent: f64,
     pub component_links: Vec<NewArticleComponentLink>,
+    /// The article's option values in display order, at most one per option
+    /// group. None at all takes the article out of its variant group.
+    pub option_value_ids: Vec<i64>,
+}
+
+/// Creates further variants of an article in one go. Everything that isn't
+/// given per variant is copied from the source article.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewArticleVariants {
+    pub source_article_id: i64,
+    /// Name without options, shared by all variants.
+    pub base_name: String,
+    /// The source's own option values; their option groups apply to every
+    /// new variant, in this order.
+    pub source_option_value_ids: Vec<i64>,
+    pub variants: Vec<NewArticleVariant>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewArticleVariant {
+    /// One value per source option, of the same option group and in the
+    /// same order.
+    pub option_value_ids: Vec<i64>,
+    pub internal_number: Option<String>,
+    pub price_cents: i64,
+    pub stock: i64,
+}
+
+/// The stored name of a variant, e.g. "T-Shirt Marke X - Rot / M": a plain
+/// hyphen, which is what people type when they search. The
+/// frontend shows the same preview (`src/lib/articleVariant.ts`).
+pub fn variant_name(base_name: &str, options: &[ArticleOption]) -> String {
+    let base_name = base_name.trim();
+    if options.is_empty() {
+        return base_name.to_string();
+    }
+    let values: Vec<&str> = options.iter().map(|o| o.value.trim()).collect();
+    format!("{base_name} - {}", values.join(" / "))
+}
+
+/// Which variant group an article goes into, for the Excel import.
+#[derive(Debug, Clone, PartialEq)]
+pub enum VariantTarget {
+    Group(i64),
+    /// A new group; the same number means the same new group.
+    New(usize),
+}
+
+#[derive(Debug, Clone)]
+pub struct VariantAssignment {
+    pub target: VariantTarget,
+    pub base_name: String,
+    pub option_value_ids: Vec<i64>,
 }

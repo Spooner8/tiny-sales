@@ -1,8 +1,9 @@
-export type ExcelKind = "articles" | "customers";
+export type ExcelKind = "articles" | "customers" | "optionGroups";
 
 export const EXCEL_KIND_LABELS: Record<ExcelKind, string> = {
   articles: "Artikel",
   customers: "Kunden",
+  optionGroups: "Variantengruppen",
 };
 
 /** A problem in one row of an imported file. */

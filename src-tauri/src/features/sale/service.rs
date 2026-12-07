@@ -151,6 +151,14 @@ impl SaleService {
                 }
                 Ok((price_cents - value, Some("amount"), Some(value as f64)))
             }
+            Some(LineDiscountInput::Price { value }) => {
+                if value < 0 {
+                    return Err(AppError::Validation(format!(
+                        "Preis für \"{article_name}\" darf nicht negativ sein"
+                    )));
+                }
+                Ok((value, Some("price"), Some(value as f64)))
+            }
         }
     }
 
@@ -376,5 +384,10 @@ mod tests {
         assert_eq!((price, kind), (1500, Some("amount")));
         assert!(SaleService::line_price(2000, Some(LineDiscountInput::Amount { value: 2500 }), "x").is_err());
         assert!(SaleService::line_price(2000, Some(LineDiscountInput::Amount { value: 0 }), "x").is_err());
+        // A price typed over the article's, also a higher one.
+        let (price, kind, _) = SaleService::line_price(2000, Some(LineDiscountInput::Price { value: 2600 }), "x").unwrap();
+        assert_eq!((price, kind), (2600, Some("price")));
+        assert_eq!(SaleService::line_price(2000, Some(LineDiscountInput::Price { value: 0 }), "x").unwrap().0, 0);
+        assert!(SaleService::line_price(2000, Some(LineDiscountInput::Price { value: -1 }), "x").is_err());
     }
 }

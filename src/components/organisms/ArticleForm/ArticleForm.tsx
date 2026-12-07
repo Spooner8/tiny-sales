@@ -8,14 +8,18 @@ import { Select } from "../../atoms/Select";
 import { Textarea } from "../../atoms/Textarea";
 import { FormField } from "../../molecules/FormField";
 import { formatArticleReference, matchesArticleSearch } from "../../../lib/articleCode";
+import { moveItem, optionGroupChoices, optionValuesKey, variantName } from "../../../lib/articleVariant";
 import { formatChf } from "../../../lib/money/change";
+import { centsToChfString, chfStringToCents, parseRequiredChf } from "../../../lib/money/chfInput";
 import { formatPercent, roundTo5Rappen } from "../../../lib/money/discount";
 import { parseNumericInput } from "../../../lib/utils";
 import type { Article, NewArticleComponentLink } from "../../../types/article";
+import type { OptionGroup } from "../../../types/optionGroup";
 import type { ProductGroup } from "../../../types/productGroup";
 import type { ProductSubgroup } from "../../../types/productSubgroup";
 
 export interface ArticleFormValues {
+  /** For a variant the name without options, shared by all variants. */
   name: string;
   productGroupId: number;
   productSubgroupId: number;
@@ -28,6 +32,7 @@ export interface ArticleFormValues {
   discontinued: boolean;
   discountPercent: number;
   componentLinks: NewArticleComponentLink[];
+  optionValueIds: number[];
 }
 
 export interface ArticleFormProps {
@@ -35,26 +40,12 @@ export interface ArticleFormProps {
   productGroups: ProductGroup[];
   productSubgroups: ProductSubgroup[];
   articles: Article[];
+  /** All of them: an article keeps a value of a deactivated group. */
+  optionGroups: OptionGroup[];
   submitting?: boolean;
   errorMessage?: string | null;
   onSubmit: (values: ArticleFormValues) => void;
   onCancel: () => void;
-}
-
-function centsToChfString(cents: number): string {
-  return (cents / 100).toFixed(2);
-}
-
-function chfStringToCents(value: string): number {
-  const parsed = Number.parseFloat(value.replace(",", "."));
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
-}
-
-/** Strict variant for the required base price: null if empty or not a valid non-negative amount. */
-function parseRequiredChf(value: string): number | null {
-  const trimmed = value.trim();
-  if (!/^\d+([.,]\d{1,2})?$/.test(trimmed)) return null;
-  return chfStringToCents(trimmed);
 }
 
 /** Optional promotion: empty means none; null if not a number from 0 to 100. */
@@ -66,19 +57,30 @@ function parseDiscountPercent(value: string): number | null {
   return percent <= 100 ? percent : null;
 }
 
-type RequiredField = "name" | "productGroup" | "productSubgroup" | "price" | "discount";
+/** An option as picked: a group, then one of its values. */
+interface OptionRow {
+  optionGroupId: number | null;
+  optionValueId: number | null;
+}
+
+type RequiredField = "name" | "productGroup" | "productSubgroup" | "price" | "discount" | "options";
 
 export function ArticleForm({
   initial,
   productGroups,
   productSubgroups,
   articles,
+  optionGroups,
   submitting,
   errorMessage,
   onSubmit,
   onCancel,
 }: ArticleFormProps) {
-  const [name, setName] = useState(initial?.name ?? "");
+  const isVariant = initial?.variantGroupId != null;
+  const [name, setName] = useState((isVariant ? initial?.variantBaseName : initial?.name) ?? "");
+  const [options, setOptions] = useState<OptionRow[]>(
+    () => initial?.options.map((o) => ({ optionGroupId: o.optionGroupId, optionValueId: o.optionValueId })) ?? [],
+  );
   const [productGroupId, setProductGroupId] = useState<number | null>(initial?.productGroupId ?? null);
   const [productSubgroupId, setProductSubgroupId] = useState<number | null>(
     initial?.productSubgroupId ?? null,
@@ -89,6 +91,40 @@ export function ArticleForm({
 
   function clearError(field: RequiredField) {
     setErrors((prev) => ({ ...prev, [field]: undefined }));
+  }
+
+  function setOption(index: number, row: OptionRow) {
+    setOptions((prev) => prev.map((o, i) => (i === index ? row : o)));
+    clearError("options");
+  }
+
+  function moveOption(index: number, by: number) {
+    setOptions((prev) => moveItem(prev, index, by));
+    clearError("options");
+  }
+
+  function removeOption(index: number) {
+    setOptions((prev) => prev.filter((_, i) => i !== index));
+    clearError("options");
+  }
+
+  const valueText = (row: OptionRow) =>
+    optionGroups.flatMap((g) => g.values).find((v) => v.id === row.optionValueId)?.value ?? "…";
+
+  const siblings = isVariant
+    ? articles.filter((a) => a.variantGroupId === initial?.variantGroupId && a.id !== initial?.id)
+    : [];
+
+  /** Why the options can't be saved, or undefined. */
+  function optionsError(): string | undefined {
+    if (options.some((o) => o.optionValueId === null)) return "Bei jeder Variantengruppe einen Wert wählen";
+    const key = optionValuesKey(options.map((o) => o.optionValueId as number));
+    const twin =
+      options.length > 0
+        ? siblings.find((a) => optionValuesKey(a.options.map((o) => o.optionValueId)) === key)
+        : undefined;
+    if (twin) return `Die Variante ${twin.name} (${twin.code}) hat bereits dieselben Optionen`;
+    return undefined;
   }
 
   function changeProductGroup(id: number) {
@@ -168,13 +204,15 @@ export function ArticleForm({
     if (!price.trim()) nextErrors.price = "Preis ist ein Pflichtfeld";
     else if (priceCents === null) nextErrors.price = "Ungültiger Preis, z.B. 12.50";
     if (discountPercent === null) nextErrors.discount = "Rabatt muss eine Zahl zwischen 0 und 100 sein";
+    nextErrors.options = optionsError();
     setErrors(nextErrors);
     if (
       productGroupId === null ||
       productSubgroupId === null ||
       priceCents === null ||
       discountPercent === null ||
-      nextErrors.name
+      nextErrors.name ||
+      nextErrors.options
     ) {
       return;
     }
@@ -198,13 +236,14 @@ export function ArticleForm({
       discontinued,
       discountPercent,
       componentLinks,
+      optionValueIds: options.map((o) => o.optionValueId as number),
     });
   }
 
   return (
     <form className="form" onSubmit={handleSubmit} noValidate>
       <div className="form-grid">
-        <FormField label="Name *" htmlFor="article-name" error={errors.name}>
+        <FormField label={isVariant ? "Name ohne Optionen *" : "Name *"} htmlFor="article-name" error={errors.name}>
           <Input
             id="article-name"
             value={name}
@@ -322,6 +361,106 @@ export function ArticleForm({
           )}
         </div>
       </div>
+
+      {isVariant && (
+        <div className="form-field">
+          <span className="field-label">Optionen</span>
+          <p className="muted">
+            Name auf Kasse, Beleg und Etikett: <strong>{variantName(name, options.map(valueText))}</strong>
+            {initial?.variantOriginCode === initial?.code
+              ? " · Dieser Artikel ist der Stammartikel."
+              : ` · Stammartikel: ${initial?.variantOriginCode}`}
+          </p>
+          {siblings.length > 0 && (
+            <p className="muted">
+              Ein geänderter Name und die Reihenfolge der Variantengruppen (↑↓) gelten beim Speichern für alle{" "}
+              {siblings.length + 1} Varianten.
+            </p>
+          )}
+          {options.length > 0 && (
+            <div className="finishing-picker">
+              {options.map((option, index) => {
+                const group = optionGroups.find((g) => g.id === option.optionGroupId);
+                return (
+                  <div key={index} className="finishing-picker-row">
+                    <Select
+                      aria-label="Variantengruppe"
+                      value={option.optionGroupId === null ? "" : String(option.optionGroupId)}
+                      onValueChange={(value) => setOption(index, { optionGroupId: Number(value), optionValueId: null })}
+                      options={optionGroupChoices(
+                        optionGroups,
+                        option.optionGroupId,
+                        options.map((o) => o.optionGroupId),
+                      )}
+                      placeholder="Variantengruppe wählen"
+                    />
+                    <Select
+                      aria-label="Wert"
+                      value={option.optionValueId === null ? "" : String(option.optionValueId)}
+                      onValueChange={(value) => setOption(index, { ...option, optionValueId: Number(value) })}
+                      options={(group?.values ?? []).map((v) => ({ value: String(v.id), label: v.value }))}
+                      placeholder="Wert wählen"
+                      disabled={!group}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-label="Nach vorne"
+                      onClick={() => moveOption(index, -1)}
+                      disabled={index === 0}
+                    >
+                      ↑
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      aria-label="Nach hinten"
+                      onClick={() => moveOption(index, 1)}
+                      disabled={index === options.length - 1}
+                    >
+                      ↓
+                    </Button>
+                    <Button type="button" variant="danger" size="sm" onClick={() => removeOption(index)}>
+                      Entfernen
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => setOptions((prev) => [...prev, { optionGroupId: null, optionValueId: null }])}
+            >
+              Variantengruppe hinzufügen
+            </Button>
+          </div>
+          {options.length === 0 && (
+            <p className="muted">Ohne Optionen wird der Artikel beim Speichern aus den Varianten gelöst.</p>
+          )}
+          {errors.options && <p className="field-error">{errors.options}</p>}
+
+          {siblings.length > 0 && (
+            <>
+              <span className="field-label">Weitere Varianten</span>
+              <ul className="variant-siblings">
+                {siblings.map((sibling) => (
+                  <li key={sibling.id}>
+                    {sibling.name} <span className="muted">({formatArticleReference(sibling)})</span>
+                    {sibling.code === sibling.variantOriginCode && <span className="muted"> · Stammartikel</span>}
+                    {!sibling.active && <span className="muted"> · inaktiv</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
 
       <div className="form-field">
         <span className="field-label">Veredelungen</span>
