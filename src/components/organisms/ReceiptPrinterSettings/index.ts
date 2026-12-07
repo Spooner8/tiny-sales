@@ -1,0 +1,1 @@
+export { ReceiptPrinterSettings } from "./ReceiptPrinterSettings";

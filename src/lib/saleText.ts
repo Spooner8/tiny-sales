@@ -5,6 +5,13 @@ import type { Sale, SaleItemDetail } from "../types/sale";
 
 // Wording shared by receipts and invoices.
 
+/** A sale's UTC timestamp from the database in local time, e.g. "07.12.2026, 14:30". */
+export function formatSaleTimestamp(timestamp: string): string {
+  const date = new Date(timestamp.replace(" ", "T") + "Z");
+  if (Number.isNaN(date.getTime())) return timestamp;
+  return date.toLocaleString("de-CH", { dateStyle: "medium", timeStyle: "short" });
+}
+
 export function customerSalutation(customer: Customer): string {
   if (customer.gender === "male") return `Sehr geehrter Herr ${customer.lastName}`;
   if (customer.gender === "female") return `Sehr geehrte Frau ${customer.lastName}`;

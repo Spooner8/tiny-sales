@@ -9,6 +9,7 @@ pub mod open_sale;
 pub mod option_group;
 pub mod product_group;
 pub mod product_subgroup;
+pub mod receipt_printer;
 pub mod sale;
 pub mod sale_return;
 pub mod settings;

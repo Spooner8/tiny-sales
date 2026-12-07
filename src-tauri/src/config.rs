@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 use crate::error::AppError;
+use crate::features::receipt_printer::model::ReceiptPrinterSettings;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub struct AppConfig {
@@ -12,6 +13,9 @@ pub struct AppConfig {
     pub receipt_paper_size: Option<String>,
     #[serde(default)]
     pub test_mode: bool,
+    /// Per computer: each one sharing a database has its own printer.
+    #[serde(default)]
+    pub receipt_printer: ReceiptPrinterSettings,
 }
 
 fn config_file_path(app: &AppHandle) -> Result<PathBuf, AppError> {

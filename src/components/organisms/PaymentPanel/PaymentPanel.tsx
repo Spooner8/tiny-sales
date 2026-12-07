@@ -30,14 +30,23 @@ export interface PaymentPanelProps {
   /** Defaults to everything paid at the checkout. */
   paymentMethods?: readonly PaymentMethod[];
   initialPaymentMethod?: PaymentMethod;
+  /** Leads to the review; nothing is booked yet. */
   confirmLabel?: string;
+  /** Books the sale after the review. */
+  bookLabel?: string;
   /** Without onCancel there is no cancel button, e.g. when completing an order. */
   cancelLabel?: string;
   /** Prevents completing the sale, e.g. while a line discount is invalid. */
   blocked?: boolean;
   submitting?: boolean;
   errorMessage?: string | null;
+  /** Called with the reviewed payment when it is booked. */
   onConfirm: (details: PaymentConfirmDetails) => void;
+  /**
+   * Called when the review starts (e.g. to open the cash drawer) and with
+   * null when it is left again to change the payment.
+   */
+  onReviewChange?: (details: PaymentConfirmDetails | null) => void;
   onCancel?: () => void;
 }
 
@@ -62,11 +71,13 @@ export function PaymentPanel({
   paymentMethods = CHECKOUT_PAYMENT_METHODS,
   initialPaymentMethod = "Cash",
   confirmLabel = "Verkauf abschliessen",
+  bookLabel = "Verbuchen",
   cancelLabel = "Verkauf abbrechen",
   blocked,
   submitting,
   errorMessage,
   onConfirm,
+  onReviewChange,
   onCancel,
 }: PaymentPanelProps) {
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
@@ -80,6 +91,9 @@ export function PaymentPanel({
   // denomination buttons add to it, the counts only label the buttons.
   const [cashInput, setCashInput] = useState("");
   const [tenderedCounts, setTenderedCounts] = useState<Record<number, number>>({});
+  // The payment to confirm before it is booked. The inputs above keep their
+  // state meanwhile, so going back shows them as they were.
+  const [review, setReview] = useState<PaymentConfirmDetails | null>(null);
 
   const parsedCents = parseCashInput(cashInput);
   const cashInvalid = parsedCents === null;
@@ -104,13 +118,68 @@ export function PaymentPanel({
     setTenderedCounts({});
   }
 
-  function handleConfirm() {
-    onConfirm({
+  function startReview() {
+    const details: PaymentConfirmDetails = {
       paymentMethod,
       cashGivenCents: paymentMethod === "Cash" ? tenderedCents : null,
       pickupNumber: pickupNumber?.trim() ? pickupNumber.trim() : null,
       discount,
-    });
+    };
+    setReview(details);
+    onReviewChange?.(details);
+  }
+
+  function leaveReview() {
+    setReview(null);
+    onReviewChange?.(null);
+  }
+
+  if (review) {
+    const cash = review.paymentMethod === "Cash";
+    return (
+      <div className="payment-panel payment-review">
+        <h3 className="payment-review-title">Zahlung bestätigen</h3>
+        <dl className="payment-summary">
+          <dt className="payment-summary-total">Total</dt>
+          <dd className="payment-summary-total">{formatChf(totalCents)} CHF</dd>
+          <dt>Zahlart</dt>
+          <dd>{PAYMENT_METHOD_LABELS[review.paymentMethod]}</dd>
+          {cash && (
+            <>
+              <dt>Gegeben</dt>
+              <dd>{formatChf(review.cashGivenCents ?? 0)} CHF</dd>
+              <dt>Rückgeld</dt>
+              <dd>{formatChf((review.cashGivenCents ?? 0) - totalCents)} CHF</dd>
+            </>
+          )}
+        </dl>
+        {cash && changeBreakdown.length > 0 && (
+          <div className="change-breakdown">
+            <ul>
+              {changeBreakdown.map((entry) => (
+                <li key={entry.denomination.cents}>
+                  {entry.count}× {entry.denomination.label}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <p className="muted">
+          Erst mit «{bookLabel}» wird der Verkauf gespeichert. Mit «Zurück» lassen sich Zahlart und Betrag noch ändern.
+        </p>
+
+        {errorMessage && <p className="field-error">{errorMessage}</p>}
+
+        <div className="form-actions">
+          <Button type="button" autoFocus disabled={submitting} onClick={() => onConfirm(review)}>
+            {submitting ? "Wird verbucht..." : bookLabel}
+          </Button>
+          <Button type="button" variant="secondary" disabled={submitting} onClick={leaveReview}>
+            Zurück
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -221,7 +290,7 @@ export function PaymentPanel({
       {errorMessage && <p className="field-error">{errorMessage}</p>}
 
       <div className="form-actions">
-        <Button type="button" disabled={submitting || blocked || cashInsufficient || discountError !== null} onClick={handleConfirm}>
+        <Button type="button" disabled={submitting || blocked || cashInsufficient || discountError !== null} onClick={startReview}>
           {confirmLabel}
         </Button>
         {onCancel && (

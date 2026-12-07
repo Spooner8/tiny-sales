@@ -24,7 +24,8 @@ import {
   useOpenSaleSyncError,
   useOpenSalesQuery,
 } from "../hooks/useOpenSales";
-import { useReceiptPaperSizeQuery, useSetReceiptPaperSize } from "../hooks/useSettings";
+import { useReceiptPreviewQuery, useSaleReceiptPrinter } from "../hooks/useReceiptPrinter";
+import { useReceiptPaperSizeQuery } from "../hooks/useSettings";
 import { useCreateSale } from "../hooks/useSale";
 import { findArticleByCode } from "../lib/articleCode";
 import { isBaseArticle } from "../lib/articleVariant";
@@ -45,7 +46,6 @@ import { ORDER_STATUS_LABELS } from "../types/customerOrder";
 import type { OpenSale } from "../types/openSale";
 import { paidAtCheckout } from "../types/sale";
 import type { SaleWithItems } from "../types/sale";
-import type { ReceiptPaperSize } from "../types/settings";
 
 const NO_RESERVATIONS = new Map<number, number>();
 
@@ -64,11 +64,13 @@ export function CheckoutPage() {
   const [activeId, setActiveId] = useActiveOpenSaleId();
   const createSale = useCreateSale();
   const { data: company } = useCompanyProfileQuery();
-  const { data: defaultPaperSize } = useReceiptPaperSizeQuery();
-  const setReceiptPaperSize = useSetReceiptPaperSize();
+  const { data: paperSize } = useReceiptPaperSizeQuery();
+  const receiptPrinter = useSaleReceiptPrinter();
 
   const [completedSale, setCompletedSale] = useState<SaleWithItems | null>(null);
-  const [paperSize, setPaperSize] = useState<ReceiptPaperSize>("A4");
+  const receiptPreview = useReceiptPreviewQuery(completedSale);
+  // The payment is being confirmed: the cart stays as it is until booked or back.
+  const [reviewing, setReviewing] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [pickingOrder, setPickingOrder] = useState(false);
   const navigate = useNavigate();
@@ -77,10 +79,6 @@ export function CheckoutPage() {
   const ordersToCheckOut = (orders ?? [])
     .filter((order) => order.saleId === null && paidAtCheckout(order.paymentMethod) && order.items.length > 0)
     .reverse();
-
-  useEffect(() => {
-    if (defaultPaperSize) setPaperSize(defaultPaperSize);
-  }, [defaultPaperSize]);
 
   // Always work in an open sale: the remembered one, a blank one, or a new one.
   useEffect(() => {
@@ -100,8 +98,8 @@ export function CheckoutPage() {
   // A base article is a placeholder: its options are picked in an order.
   const sellableArticles = activeArticles.filter((a) => !isBaseArticle(a));
   const activeSale = openSales?.find((sale) => sale.id === activeId) ?? null;
-  // Completing deletes the open sale: no changes while that is in flight.
-  const locked = createSale.isPending;
+  // Completing deletes the open sale: no changes while it is confirmed or in flight.
+  const locked = createSale.isPending || reviewing;
   // Stock held by the other open sales is not available to this one.
   const reservedElsewhere = reservedQuantities(openSales ?? [], activeSale?.id);
 
@@ -219,7 +217,7 @@ export function CheckoutPage() {
         setScanError(`Art-Nr. "${code}" nicht gefunden`);
       }
     },
-    !completedSale && !pickingOrder && articles !== undefined && activeSale !== null,
+    !completedSale && !pickingOrder && !reviewing && articles !== undefined && activeSale !== null,
   );
 
   /** A sale left without items or name isn't worth keeping as a tab. */
@@ -264,6 +262,7 @@ export function CheckoutPage() {
       },
       {
         onSuccess: (sale) => {
+          setReviewing(false);
           setCompletedSale(sale);
           setActiveId(null);
         },
@@ -274,6 +273,7 @@ export function CheckoutPage() {
   function startNewSale() {
     setCompletedSale(null);
     createSale.reset();
+    receiptPrinter.resetErrors();
   }
 
   async function cancelSale() {
@@ -296,20 +296,35 @@ export function CheckoutPage() {
     />
   );
 
+  const drawerButton = receiptPrinter.drawerEnabled && (
+    <Button type="button" variant="secondary" onClick={receiptPrinter.openDrawer}>
+      Kassenschublade öffnen
+    </Button>
+  );
+
   if (completedSale) {
     return (
       <section>
-        <PageHeader title="Kasse" />
+        <PageHeader title="Kasse" action={drawerButton} />
         {tabBar}
         <Receipt
           sale={completedSale}
           company={company}
-          paperSize={paperSize}
-          onPaperSizeChange={(size) => {
-            setPaperSize(size);
-            setReceiptPaperSize.mutate(size);
-          }}
+          paperSize={paperSize ?? "A4"}
+          printAutomatically={receiptPrinter.printAutomatically}
           onNewSale={startNewSale}
+          receiptPrinter={
+            receiptPrinter.enabled
+              ? {
+                  onPrint: (copy) => receiptPrinter.print(completedSale, copy),
+                  printing: receiptPrinter.printing,
+                  printed: receiptPrinter.printed(completedSale.sale.id),
+                  error: receiptPrinter.printError ?? receiptPrinter.drawerError,
+                  preview: receiptPreview.data,
+                  previewError: receiptPreview.error?.message ?? null,
+                }
+              : undefined
+          }
         />
       </section>
     );
@@ -348,12 +363,16 @@ export function CheckoutPage() {
       <PageHeader
         title="Kasse"
         action={
-          <Button type="button" variant="secondary" onClick={() => setPickingOrder(true)}>
-            Auftrag abrechnen{ordersToCheckOut.length > 0 ? ` (${ordersToCheckOut.length})` : ""}
-          </Button>
+          <div className="page-header-actions">
+            {drawerButton}
+            <Button type="button" variant="secondary" onClick={() => setPickingOrder(true)}>
+              Auftrag abrechnen{ordersToCheckOut.length > 0 ? ` (${ordersToCheckOut.length})` : ""}
+            </Button>
+          </div>
         }
       />
       {orderPicker}
+      {receiptPrinter.drawerError && <p className="field-error">{receiptPrinter.drawerError}</p>}
 
       {(isLoading || !openSales) && <p>Wird geladen...</p>}
 
@@ -362,26 +381,28 @@ export function CheckoutPage() {
 
       {articles && activeSale && (
         <>
-          <div className="open-sale-meta">
-            <Input
-              value={activeSale.label ?? ""}
-              onChange={(e) => changeActiveSale((sale) => ({ ...sale, label: e.target.value }))}
-              placeholder="Bezeichnung, z.B. Kundenname (optional)"
-              aria-label="Bezeichnung des Verkaufs"
+          <fieldset className="checkout-lock" disabled={reviewing}>
+            <div className="open-sale-meta">
+              <Input
+                value={activeSale.label ?? ""}
+                onChange={(e) => changeActiveSale((sale) => ({ ...sale, label: e.target.value }))}
+                placeholder="Bezeichnung, z.B. Kundenname (optional)"
+                aria-label="Bezeichnung des Verkaufs"
+              />
+            </div>
+            <ArticlePicker
+              articles={sellableArticles}
+              onAdd={(article) => void addArticle(article)}
+              reserved={reservedQuantities(openSales ?? [])}
             />
-          </div>
-          <ArticlePicker
-            articles={sellableArticles}
-            onAdd={(article) => void addArticle(article)}
-            reserved={reservedQuantities(openSales ?? [])}
-          />
-          {scanError && <p className="field-error">{scanError}</p>}
-          <Cart
-            lines={lines}
-            onChangeQuantity={(articleId, quantity) => void changeQuantity(articleId, quantity)}
-            onChangeDiscount={changeDiscount}
-            onRemove={removeArticle}
-          />
+            {scanError && <p className="field-error">{scanError}</p>}
+            <Cart
+              lines={lines}
+              onChangeQuantity={(articleId, quantity) => void changeQuantity(articleId, quantity)}
+              onChangeDiscount={changeDiscount}
+              onRemove={removeArticle}
+            />
+          </fieldset>
 
           {lines.length > 0 && (
             <PaymentPanel
@@ -395,6 +416,11 @@ export function CheckoutPage() {
               submitting={createSale.isPending}
               errorMessage={createSale.error?.message}
               onConfirm={handleConfirm}
+              onReviewChange={(details) => {
+                setReviewing(details !== null);
+                createSale.reset();
+                if (details) receiptPrinter.onPaymentReview(details.paymentMethod);
+              }}
               onCancel={() => void cancelSale()}
             />
           )}

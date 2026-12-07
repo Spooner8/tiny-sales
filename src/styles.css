@@ -381,6 +381,12 @@
   margin-bottom: 20px;
 }
 
+.page-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
 .page-header h1 {
   margin: 0;
   font-size: 24px;
@@ -1282,6 +1288,24 @@
   max-width: 240px;
 }
 
+.payment-review-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Holds the cart while a payment is reviewed: disables its controls, looks like nothing. */
+.checkout-lock {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.checkout-lock:disabled {
+  opacity: 0.6;
+}
+
 .payment-summary {
   display: grid;
   grid-template-columns: auto auto;
@@ -1327,15 +1351,48 @@
   margin-bottom: 16px;
 }
 
-.receipt-paper-size-label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
+.receipt-printer-error {
+  margin: -8px 0 16px;
 }
 
-.receipt-paper-size-select {
-  width: 90px;
+/* The receipt printer's slip: one `ch` per printed character, so the
+   lines break and line up exactly as on the paper. */
+.receipt-slip {
+  box-sizing: content-box;
+  width: calc(var(--slip-characters) * 1ch);
+  margin: 0 auto;
+  padding: 20px 16px 28px;
+  background: white;
+  color: oklch(0.2 0 0);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-soft);
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.receipt-slip-line {
+  white-space: pre;
+  overflow: hidden;
+}
+
+.receipt-slip-bold {
+  font-weight: 700;
+}
+
+/* Double width and height, as the printer prints it. */
+.receipt-slip-large {
+  font-size: 2em;
+  line-height: 1.2;
+}
+
+.receipt-slip-image {
+  display: block;
+  margin: 0 auto;
+}
+
+.receipt-slip-loading {
+  text-align: center;
 }
 
 /* The receipt is paper: white with dark text in dark mode too, accents in a
