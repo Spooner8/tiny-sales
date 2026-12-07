@@ -43,7 +43,8 @@ export function CustomerPicker({ customers, selected, onSelect, onCreateNew, rea
       <div className="customer-card">
         <div className="customer-card-details">
           {selected.company && <strong>{selected.company}</strong>}
-          {selected.company ? <span>{customerName(selected)}</span> : <strong>{customerName(selected)}</strong>}
+          {customerName(selected) &&
+            (selected.company ? <span>{customerName(selected)}</span> : <strong>{customerName(selected)}</strong>)}
           {customerAddressLine(selected) && <span>{customerAddressLine(selected)}</span>}
           {contact && <span className="muted">{contact}</span>}
           {selected.note && <span className="muted">Notiz: {selected.note}</span>}

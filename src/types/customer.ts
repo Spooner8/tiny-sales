@@ -6,6 +6,15 @@ export const GENDER_LABELS: Record<Gender, string> = {
   female: "Weiblich",
 };
 
+/** How a customer is addressed on invoices and reminders: Sie or Du. */
+export const ADDRESS_FORMS = ["formal", "informal"] as const;
+export type AddressForm = (typeof ADDRESS_FORMS)[number];
+
+export const ADDRESS_FORM_LABELS: Record<AddressForm, string> = {
+  formal: "Sie",
+  informal: "Du",
+};
+
 /**
  * Countries offered for customer addresses (ISO 3166 codes). Any other
  * two-letter code is accepted by the backend too, so the list can grow.
@@ -57,6 +66,8 @@ export interface Customer {
   email: string | null;
   /** Used for the salutation on invoices. */
   gender: Gender | null;
+  /** Sie or Du on invoices and reminders; the checkout follows the settings. */
+  addressForm: AddressForm;
   company: string | null;
   note: string | null;
   additionalInfo: string | null;
@@ -83,11 +94,15 @@ export function customerAddressLine(customer: Customer): string {
     .join(", ");
 }
 
+/**
+ * First and last name as far as known: "Anna Muster", "Anna" or "Muster".
+ * Empty for a customer known by the company only.
+ */
 export function customerName(customer: Pick<Customer, "firstName" | "lastName">): string {
-  return `${customer.firstName} ${customer.lastName}`;
+  return [customer.firstName.trim(), customer.lastName.trim()].filter(Boolean).join(" ");
 }
 
-/** On one line, the company always comes first: "Muster AG, Anna Muster". */
+/** On one line, the company always comes first: "Muster AG, Anna Muster", or "Muster AG" alone. */
 export function customerLabel(name: string, company: string | null): string {
-  return company ? `${company}, ${name}` : name;
+  return [company, name].filter(Boolean).join(", ");
 }

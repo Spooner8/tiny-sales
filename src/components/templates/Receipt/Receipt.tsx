@@ -6,7 +6,7 @@ import { ReceiptSlip } from "../../molecules/ReceiptSlip";
 import { formatArticleCode } from "../../../lib/articleCode";
 import { formatChf } from "../../../lib/money/change";
 import { applyPrintPageStyle, documentAssetsLoaded } from "../../../lib/printPage";
-import { formatSaleTimestamp, lineDiscountNote, saleDiscountLabel, vatLabel } from "../../../lib/saleText";
+import { closingLines, formatSaleTimestamp, lineDiscountNote, saleDiscountLabel, vatLabel } from "../../../lib/saleText";
 import { formatReceiptNumber, PAYMENT_METHOD_LABELS } from "../../../types/sale";
 import type { CompanyProfile } from "../../../types/companyProfile";
 import type { ReceiptPreview } from "../../../types/receiptPrinter";
@@ -50,6 +50,8 @@ export function Receipt({ sale, company, paperSize, printAutomatically, onNewSal
   const [paperPrinted, setPaperPrinted] = useState(false);
   const [copy, setCopy] = useState(false);
   const printed = receiptPrinter ? receiptPrinter.printed : paperPrinted;
+  // The checkout has no customer to ask: the settings say Sie or Du.
+  const closing = company ? closingLines(company, company.checkoutAddressForm) : null;
 
   async function printOnPaper(asCopy: boolean) {
     // The page must say "Kopie" before the print dialog takes its picture.
@@ -121,17 +123,16 @@ export function Receipt({ sale, company, paperSize, printAutomatically, onNewSal
                   <dd>{header.customerOrderId}</dd>
                 </>
               )}
-              {header.customerName && (
+              {header.customerName !== null && (
                 <>
                   <dt>Kunde</dt>
                   <dd>
-                    {header.customerCompany && (
-                      <>
-                        {header.customerCompany}
-                        <br />
-                      </>
-                    )}
-                    {header.customerName}
+                    {/* A customer may be known by the company or the name only. */}
+                    {[header.customerCompany, header.customerName].filter(Boolean).map((line, index) => (
+                      <span key={index} className="receipt-customer-line">
+                        {line}
+                      </span>
+                    ))}
                   </dd>
                 </>
               )}
@@ -207,10 +208,10 @@ export function Receipt({ sale, company, paperSize, printAutomatically, onNewSal
             </div>
           )}
 
-          {(company?.receiptThanks || company?.receiptSignature) && (
+          {(closing?.thanks || closing?.signature) && (
             <footer className="receipt-footer">
-              {company.receiptThanks && <p>{company.receiptThanks}</p>}
-              {company.receiptSignature && <p className="receipt-footer-signature">{company.receiptSignature}</p>}
+              {closing.thanks && <p>{closing.thanks}</p>}
+              {closing.signature && <p className="receipt-footer-signature">{closing.signature}</p>}
             </footer>
           )}
         </article>

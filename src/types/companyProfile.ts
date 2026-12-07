@@ -1,3 +1,5 @@
+import type { AddressForm } from "./customer";
+
 /** The shop's own details, printed on receipts and invoices and shown in the menu. */
 export interface CompanyProfile {
   name: string;
@@ -11,6 +13,11 @@ export interface CompanyProfile {
   receiptThanks: string;
   /** Second, highlighted footer line. */
   receiptSignature: string;
+  /** The two lines for customers addressed with Du; empty uses the formal ones. */
+  receiptThanksInformal: string;
+  receiptSignatureInformal: string;
+  /** Which lines the receipts at the checkout carry. */
+  checkoutAddressForm: AddressForm;
   /** Logo for receipt and menu as a data URL. */
   logo: string | null;
   /** Optional square mark for the collapsed menu as a data URL. */

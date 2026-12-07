@@ -15,6 +15,11 @@ pub struct CompanyProfile {
     pub receipt_thanks: String,
     /// Second, highlighted footer line, e.g. "Ihr Team von ...".
     pub receipt_signature: String,
+    /// The two lines for customers addressed with Du; empty uses the formal ones.
+    pub receipt_thanks_informal: String,
+    pub receipt_signature_informal: String,
+    /// "formal" or "informal": which lines the receipts at the checkout carry.
+    pub checkout_address_form: String,
     /// Logo for receipt and menu as a data URL.
     pub logo: Option<String>,
     /// Optional square mark for the collapsed menu as a data URL.

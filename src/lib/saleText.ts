@@ -1,6 +1,8 @@
 import { formatChf } from "./money/change";
 import { formatPercent } from "./money/discount";
-import type { Customer } from "../types/customer";
+import type { CompanyProfile } from "../types/companyProfile";
+import { customerName } from "../types/customer";
+import type { AddressForm, Customer } from "../types/customer";
 import type { Sale, SaleItemDetail } from "../types/sale";
 
 // Wording shared by receipts and invoices.
@@ -12,10 +14,44 @@ export function formatSaleTimestamp(timestamp: string): string {
   return date.toLocaleString("de-CH", { dateStyle: "medium", timeStyle: "short" });
 }
 
+/**
+ * The opening of a letter. Du takes the first name; without one it falls back
+ * to the formal opening. A customer known by the company only is greeted as a team.
+ */
 export function customerSalutation(customer: Customer): string {
-  if (customer.gender === "male") return `Sehr geehrter Herr ${customer.lastName}`;
-  if (customer.gender === "female") return `Sehr geehrte Frau ${customer.lastName}`;
-  return `Guten Tag ${customer.firstName} ${customer.lastName}`;
+  const firstName = customer.firstName.trim();
+  const lastName = customer.lastName.trim();
+  if (customer.addressForm === "informal") {
+    if (firstName) {
+      if (customer.gender === "male") return `Lieber ${firstName}`;
+      if (customer.gender === "female") return `Liebe ${firstName}`;
+      return `Guten Tag ${firstName}`;
+    }
+    if (!lastName) return "Hallo zusammen";
+  }
+  if (lastName && customer.gender === "male") return `Sehr geehrter Herr ${lastName}`;
+  if (lastName && customer.gender === "female") return `Sehr geehrte Frau ${lastName}`;
+  const name = customerName(customer);
+  return name ? `Guten Tag ${name}` : "Sehr geehrte Damen und Herren";
+}
+
+/** The wording for how the reader is addressed, Sie or Du. */
+export function byAddressForm(form: AddressForm, formal: string, informal: string): string {
+  return form === "informal" ? informal : formal;
+}
+
+/**
+ * Thank-you and signature line at the foot of receipts and invoices. The Du
+ * lines are optional: left empty, the Sie lines stand in for them.
+ */
+export function closingLines(company: CompanyProfile, form: AddressForm): { thanks: string; signature: string } {
+  if (form === "informal") {
+    return {
+      thanks: company.receiptThanksInformal || company.receiptThanks,
+      signature: company.receiptSignatureInformal || company.receiptSignature,
+    };
+  }
+  return { thanks: company.receiptThanks, signature: company.receiptSignature };
 }
 
 /** Explains why a line costs less than its regular price, e.g. "Aktion −20 %". */

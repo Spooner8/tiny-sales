@@ -1,6 +1,6 @@
 import { formatArticleCode } from "../articleCode";
 import { formatChf } from "../money/change";
-import { formatSaleTimestamp, lineDiscountNote, saleDiscountLabel, vatLabel } from "../saleText";
+import { closingLines, formatSaleTimestamp, lineDiscountNote, saleDiscountLabel, vatLabel } from "../saleText";
 import { logoImageLine } from "./logo";
 import { DOTS_PER_CHARACTER, printsImages } from "../../types/receiptPrinter";
 import { formatReceiptNumber, PAYMENT_METHOD_LABELS } from "../../types/sale";
@@ -60,7 +60,7 @@ export async function saleReceiptDocument(
   lines.push(columns("Datum", formatSaleTimestamp(sale.timestamp)));
   lines.push(columns("Beleg-Nr.", formatReceiptNumber(sale.id)));
   if (sale.customerOrderId !== null) lines.push(columns("Auftrag", String(sale.customerOrderId)));
-  if (sale.customerName) {
+  if (sale.customerName !== null) {
     lines.push(columns("Kunde", [sale.customerCompany, sale.customerName].filter(Boolean).join(", ")));
   }
   lines.push({ kind: "separator" });
@@ -96,10 +96,12 @@ export async function saleReceiptDocument(
     lines.push(text(sale.pickupNumber, { align: "center", bold: true, large: true }));
   }
 
-  if (company?.receiptThanks || company?.receiptSignature) {
+  // As on the receipt on screen: the checkout follows the settings, not the customer.
+  const closing = company ? closingLines(company, company.checkoutAddressForm) : null;
+  if (closing?.thanks || closing?.signature) {
     lines.push({ kind: "feed" });
-    if (company.receiptThanks) lines.push(text(company.receiptThanks, { align: "center" }));
-    if (company.receiptSignature) lines.push(text(company.receiptSignature, { align: "center", bold: true }));
+    if (closing.thanks) lines.push(text(closing.thanks, { align: "center" }));
+    if (closing.signature) lines.push(text(closing.signature, { align: "center", bold: true }));
   }
 
   return { lines };

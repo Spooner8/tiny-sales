@@ -5,7 +5,7 @@ import { QrBillPaymentPart } from "../../organisms/QrBillPaymentPart";
 import { formatDate } from "../../../lib/customerOrders";
 import { formatChf } from "../../../lib/money/change";
 import { documentAssetsLoaded } from "../../../lib/printPage";
-import { customerSalutation } from "../../../lib/saleText";
+import { closingLines, customerSalutation } from "../../../lib/saleText";
 import type { CompanyProfile } from "../../../types/companyProfile";
 import { formatInvoiceNumber, REMINDER_LEVEL_LABELS } from "../../../types/invoice";
 import type { InvoiceReminderDetail } from "../../../types/invoice";
@@ -18,6 +18,10 @@ export interface ReminderDocumentProps {
 }
 
 function letterText(detail: InvoiceReminderDetail): string {
+  return detail.customer.addressForm === "informal" ? informalLetterText(detail) : formalLetterText(detail);
+}
+
+function formalLetterText(detail: InvoiceReminderDetail): string {
   const { invoice, reminder, previousReminderAt } = detail;
   const invoiceRef = `Rechnung Nr. ${formatInvoiceNumber(invoice.id)} vom ${formatDate(invoice.createdAt)}`;
   const previous = previousReminderAt ? `vom ${formatDate(previousReminderAt)} ` : "";
@@ -43,12 +47,39 @@ function letterText(detail: InvoiceReminderDetail): string {
   );
 }
 
+function informalLetterText(detail: InvoiceReminderDetail): string {
+  const { invoice, reminder, previousReminderAt } = detail;
+  const invoiceRef = `Rechnung Nr. ${formatInvoiceNumber(invoice.id)} vom ${formatDate(invoice.createdAt)}`;
+  const previous = previousReminderAt ? `vom ${formatDate(previousReminderAt)} ` : "";
+  const deadline = formatDate(reminder.dueDate);
+  if (reminder.level === 1) {
+    return (
+      `Sicher ist es Deiner Aufmerksamkeit entgangen: Unsere ${invoiceRef} ist noch offen. ` +
+      `Wir bitten Dich, den Betrag bis am ${deadline} zu überweisen. ` +
+      "Falls Du in der Zwischenzeit bezahlt hast, betrachte dieses Schreiben bitte als gegenstandslos."
+    );
+  }
+  if (reminder.level === 2) {
+    return (
+      `Trotz unserer Zahlungserinnerung ${previous}konnten wir für die ${invoiceRef} noch keinen Zahlungseingang feststellen. ` +
+      `Wir bitten Dich, den Betrag bis am ${deadline} zu überweisen. ` +
+      "Falls Du in der Zwischenzeit bezahlt hast, betrachte dieses Schreiben bitte als gegenstandslos."
+    );
+  }
+  return (
+    `Trotz unserer 1. Mahnung ${previous}ist die ${invoiceRef} weiterhin offen. ` +
+    `Wir fordern Dich auf, den Betrag bis spätestens am ${deadline} zu überweisen. ` +
+    "Andernfalls behalten wir uns weitere Schritte vor."
+  );
+}
+
 /**
  * A reminder on one A4 page with the QR payment part at the bottom. Printed
  * as it is shown; the stored PDF is printed from this.
  */
 export function ReminderDocument({ detail, company, onReady }: ReminderDocumentProps) {
   const { reminder, invoice, customer, payment } = detail;
+  const { signature } = closingLines(company, customer.addressForm);
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -105,10 +136,10 @@ export function ReminderDocument({ detail, company, onReady }: ReminderDocumentP
             <dd className="invoice-grand-total">{formatChf(reminder.amountCents)}</dd>
           </dl>
 
-          {company.receiptSignature && (
+          {signature && (
             <p className="invoice-closing">
               <span>Freundliche Grüsse</span>
-              <strong>{company.receiptSignature}</strong>
+              <strong>{signature}</strong>
             </p>
           )}
         </div>

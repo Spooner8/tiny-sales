@@ -7,9 +7,9 @@ use rust_xlsxwriter::{DataValidation, Workbook, XlsxError};
 use sqlx::SqlitePool;
 
 use crate::error::AppError;
-use crate::features::customer::model::{Customer, NewCustomer};
+use crate::features::customer::model::{display_name, Customer, NewCustomer};
 use crate::features::customer::repository::CustomerRepository;
-use crate::features::customer::service::{duplicate_key, CustomerService};
+use crate::features::customer::service::{duplicate_key, duplicate_key_of, CustomerService};
 
 use super::model::{ImportChange, ImportPreview, ImportResult, ImportRowError};
 use super::workbook::{self, flag_text, SheetRow};
@@ -28,11 +28,12 @@ const PHONE: &str = "Telefon";
 const MOBILE: &str = "Mobil";
 const EMAIL: &str = "E-Mail";
 const GENDER: &str = "Geschlecht";
+const ADDRESS_FORM: &str = "Anrede";
 const NOTE: &str = "Notiz";
 const ADDITIONAL_INFO: &str = "Zusatzinfo";
 const ACTIVE: &str = "Aktiv";
 
-const HEADERS: [&str; 15] = [
+const HEADERS: [&str; 16] = [
     ID,
     COMPANY,
     FIRST_NAME,
@@ -45,6 +46,7 @@ const HEADERS: [&str; 15] = [
     MOBILE,
     EMAIL,
     GENDER,
+    ADDRESS_FORM,
     NOTE,
     ADDITIONAL_INFO,
     ACTIVE,
@@ -52,16 +54,19 @@ const HEADERS: [&str; 15] = [
 
 const MALE: &str = "Männlich";
 const FEMALE: &str = "Weiblich";
+const FORMAL: &str = "Sie";
+const INFORMAL: &str = "Du";
 
 /// Rows prepared with dropdowns, for adding customers.
 const ROWS_FOR_NEW_CUSTOMERS: u32 = 1000;
 
-const NOTES: [&str; 7] = [
+const NOTES: [&str; 8] = [
     "Kunden importieren und anpassen",
     "Zeile ohne Kunden-Nr.: ein neuer Kunde, die Nummer vergibt das Programm. Zeile mit Kunden-Nr.: dieser Kunde wird angepasst.",
-    "Pflichtfelder (rosa): Vorname und Nachname. Gleich wie im Programm dürfen zwei Kunden nur dann gleich heissen, wenn ihre Zusatzinfo abweicht.",
+    "Pflicht ist mindestens eines von Vorname, Nachname und Firma; ein Kunde kann auch nur mit der Firma erfasst werden. Gleich wie im Programm dürfen zwei Kunden nur dann gleich heissen, wenn ihre Zusatzinfo abweicht.",
     "Land als Kürzel, z.B. CH, DE, AT; leer zählt als CH. Die PLZ wird je nach Land geprüft, Telefon, Mobil und E-Mail wie im Programm.",
-    "Leeres Feld: Aktiv zählt als Ja, die übrigen Angaben werden geleert.",
+    "Anrede auf Rechnungen und Mahnungen: Sie oder Du.",
+    "Leeres Feld: Aktiv zählt als Ja, Anrede als Sie, die übrigen Angaben werden geleert.",
     "Kunden werden nie gelöscht. Eine fehlende Zeile lässt den Kunden unverändert; zum Ausblenden «Aktiv» auf Nein setzen.",
     "Vor dem Übernehmen zeigt das Programm alle Änderungen. Enthält die Datei einen Fehler, wird nichts übernommen.",
 ];
@@ -81,8 +86,8 @@ fn build_workbook(customers: &[Customer]) -> Result<Workbook, XlsxError> {
         &[
             (ID, false, 11.0),
             (COMPANY, false, 26.0),
-            (FIRST_NAME, true, 16.0),
-            (LAST_NAME, true, 18.0),
+            (FIRST_NAME, false, 16.0),
+            (LAST_NAME, false, 18.0),
             (STREET, false, 28.0),
             (POSTAL_CODE, false, 8.0),
             (CITY, false, 18.0),
@@ -91,6 +96,7 @@ fn build_workbook(customers: &[Customer]) -> Result<Workbook, XlsxError> {
             (MOBILE, false, 17.0),
             (EMAIL, false, 28.0),
             (GENDER, false, 11.0),
+            (ADDRESS_FORM, false, 8.0),
             (NOTE, false, 28.0),
             (ADDITIONAL_INFO, false, 28.0),
             (ACTIVE, false, 7.0),
@@ -99,7 +105,7 @@ fn build_workbook(customers: &[Customer]) -> Result<Workbook, XlsxError> {
     // Text, also for rows added in Excel: a phone number keeps its leading
     // zero, a postal code stays what it is.
     let text = workbook::text_format();
-    for column in 1..=13 {
+    for column in 1..=14 {
         sheet.set_column_format(column, &text)?;
     }
 
@@ -118,20 +124,23 @@ fn build_workbook(customers: &[Customer]) -> Result<Workbook, XlsxError> {
             customer.mobile.as_deref(),
             customer.email.as_deref(),
             customer.gender.as_deref().map(gender_label),
+            Some(address_form_label(&customer.address_form)),
             customer.note.as_deref(),
             customer.additional_info.as_deref(),
         ];
         for (offset, cell) in cells.iter().enumerate() {
             sheet.write_string_with_format(row, offset as u16 + 1, cell.unwrap_or(""), &text)?;
         }
-        sheet.write_string(row, 14, flag_text(customer.active))?;
+        sheet.write_string(row, 15, flag_text(customer.active))?;
     }
 
     let last_row = customers.len() as u32 + ROWS_FOR_NEW_CUSTOMERS;
     let genders = DataValidation::new().allow_list_strings(&[MALE, FEMALE])?;
     sheet.add_data_validation(1, 11, last_row, 11, &genders)?;
+    let address_forms = DataValidation::new().allow_list_strings(&[FORMAL, INFORMAL])?;
+    sheet.add_data_validation(1, 12, last_row, 12, &address_forms)?;
     let yes_no = DataValidation::new().allow_list_strings(&["Ja", "Nein"])?;
-    sheet.add_data_validation(1, 14, last_row, 14, &yes_no)?;
+    sheet.add_data_validation(1, 15, last_row, 15, &yes_no)?;
 
     workbook::write_notes(&mut workbook, &NOTES)?;
     Ok(workbook)
@@ -139,6 +148,10 @@ fn build_workbook(customers: &[Customer]) -> Result<Workbook, XlsxError> {
 
 fn gender_label(gender: &str) -> &'static str {
     if gender == "male" { MALE } else { FEMALE }
+}
+
+fn address_form_label(address_form: &str) -> &'static str {
+    if address_form == "informal" { INFORMAL } else { FORMAL }
 }
 
 enum Action {
@@ -193,6 +206,14 @@ fn check_row(
             None
         }
     };
+    let address_form = match row.text(ADDRESS_FORM).to_lowercase().as_str() {
+        "" | "sie" => "formal",
+        "du" => "informal",
+        _ => {
+            errors.push(format!("{ADDRESS_FORM}: «{}» ist weder {FORMAL} noch {INFORMAL}", row.text(ADDRESS_FORM)));
+            "formal"
+        }
+    };
     let country = Some(row.text(COUNTRY)).filter(|c| !c.is_empty()).unwrap_or("CH").to_string();
 
     // The same rules as in the customer form.
@@ -207,6 +228,7 @@ fn check_row(
         mobile: row.optional(MOBILE),
         email: row.optional(EMAIL),
         gender,
+        address_form: address_form.to_string(),
         company: row.optional(COMPANY),
         note: row.optional(NOTE),
         additional_info: row.optional(ADDITIONAL_INFO),
@@ -246,30 +268,29 @@ fn plan(rows: &[SheetRow], customers: &[Customer]) -> Plan {
     // Duplicates are judged on the result of the import: customers not
     // changed by the file keep their name, those in it take the new one.
     let replaced: HashSet<i64> = checked.iter().filter_map(|c| c.existing_id).collect();
-    let mut taken: HashMap<[String; 3], String> = customers
+    let mut taken: HashMap<[String; 4], String> = customers
         .iter()
         .filter(|c| !replaced.contains(&c.id))
         .map(|c| {
-            (duplicate_key(&c.first_name, &c.last_name, c.additional_info.as_deref()), format!("Kunden-Nr. {}", c.id))
+            (duplicate_key_of(c), format!("Kunden-Nr. {}", c.id))
         })
         .collect();
 
     for row in checked {
         let CheckedRow { number, existing_id, active, fields } = row;
-        let key = duplicate_key(&fields.first_name, &fields.last_name, fields.additional_info.as_deref());
+        let key = duplicate_key(&fields);
+        let name = display_name(&fields.first_name, &fields.last_name, fields.company.as_deref());
         if let Some(other) = taken.get(&key) {
             plan.preview.errors.push(ImportRowError {
                 row: number,
                 message: format!(
-                    "Doublette: {} {} mit derselben Zusatzinfo gibt es bereits ({other}). Bitte eine abweichende Zusatzinfo erfassen",
-                    fields.first_name, fields.last_name
+                    "Doublette: {name} mit derselben Zusatzinfo gibt es bereits ({other}). Bitte eine abweichende Zusatzinfo erfassen"
                 ),
             });
             continue;
         }
         taken.insert(key, format!("Zeile {number}"));
 
-        let name = format!("{} {}", fields.first_name, fields.last_name);
         match existing_id.and_then(|id| by_id.get(&id).copied()) {
             None => {
                 plan.preview.created.push(ImportChange { row: number, label: name, changes: Vec::new() });
@@ -282,7 +303,7 @@ fn plan(rows: &[SheetRow], customers: &[Customer]) -> Plan {
                 } else {
                     plan.preview.updated.push(ImportChange {
                         row: number,
-                        label: format!("{} {}", customer.id, customer.full_name()),
+                        label: format!("{} {}", customer.id, customer.display_name()),
                         changes,
                     });
                     plan.actions.push(Action::Update { id: customer.id, active, fields });
@@ -314,6 +335,7 @@ fn changes_of(customer: &Customer, active: bool, new: &NewCustomer) -> Vec<Strin
     compare(MOBILE, &text(&customer.mobile), &text(&new.mobile));
     compare(EMAIL, &text(&customer.email), &text(&new.email));
     compare(GENDER, &gender(&customer.gender), &gender(&new.gender));
+    compare(ADDRESS_FORM, address_form_label(&customer.address_form), address_form_label(&new.address_form));
     compare(NOTE, &text(&customer.note), &text(&new.note));
     compare(ADDITIONAL_INFO, &text(&customer.additional_info), &text(&new.additional_info));
     compare(ACTIVE, flag_text(customer.active), flag_text(active));
@@ -380,7 +402,7 @@ mod tests {
 
     /// Kunden-Nr., Vorname, Nachname, Zusatzinfo, Telefon; the rest empty.
     fn row<'a>(id: &'a str, first: &'a str, last: &'a str, info: &'a str, phone: &'a str) -> Vec<&'a str> {
-        vec![id, "", first, last, "", "", "", "", phone, "", "", "", "", info, ""]
+        vec![id, "", first, last, "", "", "", "", phone, "", "", "", "", "", info, ""]
     }
 
     #[test]
@@ -434,6 +456,28 @@ mod tests {
             assert_eq!(rows, vec![5, 6, 7, 2, 4], "{:?}", check.errors);
             assert!(apply(pool, &path).await.is_err());
             assert_eq!(CustomerRepository::list(pool).await.unwrap().len(), 2);
+        });
+    }
+
+    #[test]
+    fn imports_the_address_form() {
+        with_pool(async |pool, dir| {
+            let path = dir.join("kunden.xlsx");
+            let with_address_form = |id, first, last, address_form| {
+                let mut row = row(id, first, last, "", "");
+                row[12] = address_form;
+                row
+            };
+            write(&path, &[with_address_form("2", "Max", "Meier", "du"), with_address_form("", "Lea", "Keller", "Ihr")]);
+            let check = preview(pool, &path).await.unwrap();
+            assert_eq!(check.errors.len(), 1, "{:?}", check.errors);
+            assert!(check.errors[0].message.contains("weder Sie noch Du"));
+
+            write(&path, &[with_address_form("2", "Max", "Meier", "du"), with_address_form("", "Lea", "Keller", "")]);
+            apply(pool, &path).await.unwrap();
+            let customers = CustomerRepository::list(pool).await.unwrap();
+            let address_form = |first: &str| customers.iter().find(|c| c.first_name == first).unwrap().address_form.clone();
+            assert_eq!((address_form("Max"), address_form("Lea")), ("informal".into(), "formal".into()));
         });
     }
 

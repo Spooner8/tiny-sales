@@ -17,6 +17,8 @@ pub struct Customer {
     pub email: Option<String>,
     /// "male" or "female"; used for the salutation on invoices.
     pub gender: Option<String>,
+    /// "formal" (Sie) or "informal" (Du) on invoices and reminders.
+    pub address_form: String,
     pub company: Option<String>,
     pub note: Option<String>,
     pub additional_info: Option<String>,
@@ -25,9 +27,25 @@ pub struct Customer {
     pub updated_at: String,
 }
 
+/// First and last name as far as known ("Anna Muster", "Anna", "Muster"),
+/// or the company if neither is: a customer may be known by one of them only.
+pub fn display_name(first_name: &str, last_name: &str, company: Option<&str>) -> String {
+    let name = person_name(first_name, last_name);
+    if name.is_empty() { company.unwrap_or_default().to_string() } else { name }
+}
+
+fn person_name(first_name: &str, last_name: &str) -> String {
+    [first_name.trim(), last_name.trim()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 impl Customer {
+    /// The person's name; empty for a customer known by the company only.
     pub fn full_name(&self) -> String {
-        format!("{} {}", self.first_name, self.last_name)
+        person_name(&self.first_name, &self.last_name)
+    }
+
+    pub fn display_name(&self) -> String {
+        display_name(&self.first_name, &self.last_name, self.company.as_deref())
     }
 }
 
@@ -44,6 +62,7 @@ pub struct NewCustomer {
     pub mobile: Option<String>,
     pub email: Option<String>,
     pub gender: Option<String>,
+    pub address_form: String,
     pub company: Option<String>,
     pub note: Option<String>,
     pub additional_info: Option<String>,
