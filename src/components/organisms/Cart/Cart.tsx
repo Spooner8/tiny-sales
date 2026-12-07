@@ -1,7 +1,7 @@
 import { Badge } from "../../atoms/Badge";
 import { Button } from "../../atoms/Button";
 import { LineDiscountEditor } from "../../molecules/LineDiscountEditor";
-import { PriceTag } from "../../molecules/PriceTag";
+import { LinePriceInput } from "../../molecules/LinePriceInput";
 import { formatChf } from "../../../lib/money/change";
 import type { LineDiscountDraft } from "../../../lib/money/discount";
 import type { Article } from "../../../types/article";
@@ -85,10 +85,13 @@ export function Cart({ lines, onChangeQuantity, onChangeDiscount, onRemove }: Ca
                 <StockHint line={line} />
               </td>
               <td>
-                <PriceTag
+                <LinePriceInput
                   listPriceCents={line.article.totalPriceCents}
-                  salePriceCents={line.unitPriceCents}
-                  discountPercent={line.discount ? undefined : line.article.discountPercent}
+                  unitPriceCents={line.unitPriceCents}
+                  articleDiscountPercent={line.article.discountPercent}
+                  draft={line.discountDraft}
+                  error={line.discountError}
+                  onChange={(draft) => onChangeDiscount(line.article.id, draft)}
                 />
               </td>
               <td>

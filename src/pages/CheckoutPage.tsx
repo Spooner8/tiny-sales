@@ -35,7 +35,6 @@ import {
   parseLineDiscount,
   parseSaleDiscount,
   saleDiscountCents,
-  upgradeLineDiscountDraft,
 } from "../lib/money/discount";
 import type { DiscountableLine, LineDiscountDraft } from "../lib/money/discount";
 import { isBlankOpenSale, openSaleTitle, reservedQuantities } from "../lib/openSales";
@@ -108,7 +107,7 @@ export function CheckoutPage() {
       .map((item) => {
         const article = articlesById.get(item.articleId);
         if (!article) return null;
-        const draft = upgradeLineDiscountDraft(item.discount, article.salePriceCents);
+        const draft = item.discount;
         const { discount, error } = parseLineDiscount(draft, article.salePriceCents);
         return {
           article,

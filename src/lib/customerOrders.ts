@@ -25,7 +25,7 @@ export function lineDiscountDraft(discount: LineDiscount | null): LineDiscountDr
   if (!discount) return EMPTY_LINE_DISCOUNT;
   return discount.kind === "percent"
     ? { kind: "percent", input: String(discount.value) }
-    : { kind: "amount", input: centsToInput(discount.value) };
+    : { kind: discount.kind, input: centsToInput(discount.value) };
 }
 
 export function saleDiscountDraft(discount: SaleDiscount | null): SaleDiscountDraft {

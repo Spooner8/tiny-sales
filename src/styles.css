@@ -471,6 +471,23 @@
   width: 90px;
 }
 
+/* Unit price of a cart or order line, to be typed over. */
+.line-price {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.line-price-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.line-price-input {
+  width: 90px;
+}
+
 /* Other variants of the article, in the article form. */
 .variant-siblings {
   margin: 0;

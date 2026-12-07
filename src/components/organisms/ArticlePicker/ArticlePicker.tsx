@@ -13,6 +13,8 @@ export interface ArticlePickerProps {
   onAdd: (article: Article) => void;
   /** Quantity per article id held by open sales; shows the stock when set. */
   reserved?: Map<number, number>;
+  /** Shows the stock without reservations, e.g. in orders, for information. */
+  showStock?: boolean;
 }
 
 function StockInfo({ stock, reserved }: { stock: number; reserved: number }) {
@@ -24,7 +26,7 @@ function StockInfo({ stock, reserved }: { stock: number; reserved: number }) {
   );
 }
 
-export function ArticlePicker({ articles, onAdd, reserved }: ArticlePickerProps) {
+export function ArticlePicker({ articles, onAdd, reserved, showStock = reserved !== undefined }: ArticlePickerProps) {
   const [code, setCode] = useState("");
   const [codeError, setCodeError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -85,7 +87,7 @@ export function ArticlePicker({ articles, onAdd, reserved }: ArticlePickerProps)
                     <Badge tone="warning">Auslaufend</Badge>
                   </>
                 )}
-                {reserved && <StockInfo stock={article.stock} reserved={reserved.get(article.id) ?? 0} />}
+                {showStock && <StockInfo stock={article.stock} reserved={reserved?.get(article.id) ?? 0} />}
               </span>
               <PriceTag
                 listPriceCents={article.totalPriceCents}

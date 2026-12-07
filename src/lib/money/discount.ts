@@ -13,6 +13,7 @@ export function roundTo5Rappen(cents: number): number {
 export function lineUnitPriceCents(priceCents: number, discount: LineDiscount | null): number {
   if (!discount) return priceCents;
   if (discount.kind === "amount") return priceCents - discount.value;
+  if (discount.kind === "price") return discount.value;
   return roundTo5Rappen((priceCents * (100 - discount.value)) / 100);
 }
 
@@ -60,30 +61,24 @@ export function parseLineDiscount(
 ): { discount: LineDiscount | null; error: string | null } {
   if (draft.kind === "none") return { discount: null, error: null };
   const value = parseDecimalInput(draft.input);
-  if (value === null) return { discount: null, error: null };
+  if (value === null) {
+    // An emptied price would quietly charge the article's price.
+    return { discount: null, error: draft.kind === "price" ? "Preis eingeben oder ↺ für den Artikelpreis" : null };
+  }
   if (Number.isNaN(value)) return { discount: null, error: "Ungültige Eingabe" };
   if (draft.kind === "percent") {
     if (value === 0) return { discount: null, error: null };
     return value <= 100 ? { discount: { kind: "percent", value }, error: null } : { discount: null, error: "Max. 100 %" };
   }
   const cents = Math.round(value * 100);
+  if (draft.kind === "price") {
+    // Any price from 0, also above the article's; the same one is no change.
+    return cents === priceCents ? { discount: null, error: null } : { discount: { kind: "price", value: cents }, error: null };
+  }
   if (cents === 0) return { discount: null, error: null };
   return cents <= priceCents
     ? { discount: { kind: "amount", value: cents }, error: null }
     : { discount: null, error: "Höher als der Preis" };
-}
-
-/**
- * Sales opened before line discounts became amounts off may still hold a
- * new unit price ("price"); it becomes the matching amount off.
- */
-export function upgradeLineDiscountDraft(draft: LineDiscountDraft, priceCents: number): LineDiscountDraft {
-  const stored = draft as { kind: string; input: string };
-  if (stored.kind !== "price") return draft;
-  const newPrice = parseDecimalInput(stored.input);
-  if (newPrice === null || Number.isNaN(newPrice)) return EMPTY_LINE_DISCOUNT;
-  const amount = priceCents - Math.round(newPrice * 100);
-  return amount > 0 ? { kind: "amount", input: (amount / 100).toFixed(2) } : EMPTY_LINE_DISCOUNT;
 }
 
 /** What the cashier typed for the sale discount, before validation. */
