@@ -12,6 +12,16 @@ pub enum AppError {
     NotFound(String),
     #[error("Ungueltige Eingabe: {0}")]
     Validation(String),
+    #[error("Bondrucker: {0}")]
+    Printer(String),
+    /// From or about the main till this computer is connected to; the
+    /// message is complete as it is.
+    #[error("{0}")]
+    Remote(String),
+    /// Someone else got there first, e.g. another till completed the sale;
+    /// the message is complete as it is.
+    #[error("{0}")]
+    Conflict(String),
 }
 
 // Tauri serializes command errors as JSON to the frontend - for that,

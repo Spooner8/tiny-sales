@@ -1,4 +1,4 @@
-import { customerName } from "../types/customer";
+import { customerLabel, customerName } from "../types/customer";
 import type { Customer } from "../types/customer";
 
 // The checks of CustomerService, so the form shows problems right away.
@@ -44,28 +44,34 @@ function normalize(value: string | null): string {
   return (value ?? "").trim().split(/\s+/).join(" ").toLowerCase();
 }
 
+type NameFields = Pick<Customer, "firstName" | "lastName" | "company" | "additionalInfo">;
+
 /**
- * Another customer with the same first name, last name and additional info:
- * the additional info tells customers with the same name apart.
+ * What two customers must not share: a person's first and last name (the
+ * company aside), or the company of a customer without names, each with the
+ * additional info. Same rule as `duplicate_key` in the backend.
  */
-export function findDuplicateCustomer(
-  customers: Customer[],
-  values: { firstName: string; lastName: string; additionalInfo: string | null },
-  selfId: number | null,
-): Customer | null {
-  const key = [values.firstName, values.lastName, values.additionalInfo].map(normalize).join("\n");
-  return (
-    customers.find(
-      (c) => c.id !== selfId && [c.firstName, c.lastName, c.additionalInfo].map(normalize).join("\n") === key,
-    ) ?? null
-  );
+function duplicateKey(customer: NameFields): string {
+  const named = normalize(customer.firstName) !== "" || normalize(customer.lastName) !== "";
+  return [customer.firstName, customer.lastName, named ? "" : customer.company, customer.additionalInfo]
+    .map(normalize)
+    .join("\n");
+}
+
+/**
+ * Another customer with the same name and additional info: the additional
+ * info tells customers with the same name apart.
+ */
+export function findDuplicateCustomer(customers: Customer[], values: NameFields, selfId: number | null): Customer | null {
+  const key = duplicateKey(values);
+  return customers.find((c) => c.id !== selfId && duplicateKey(c) === key) ?? null;
 }
 
 export function duplicateCustomerMessage(duplicate: Customer): string {
   const info = duplicate.additionalInfo ? `mit der Zusatzinfo «${duplicate.additionalInfo}»` : "ohne Zusatzinfo";
   const inactive = duplicate.active ? "" : ", deaktiviert";
   return (
-    `Den Kunden «${customerName(duplicate)}» ${info} gibt es bereits (Kunden-Nr. ${duplicate.id}${inactive}). ` +
+    `Den Kunden «${customerLabel(customerName(duplicate), duplicate.company)}» ${info} gibt es bereits (Kunden-Nr. ${duplicate.id}${inactive}). ` +
     "Für einen weiteren Kunden mit diesem Namen bitte eine abweichende Zusatzinfo erfassen."
   );
 }

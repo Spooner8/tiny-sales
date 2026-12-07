@@ -17,7 +17,59 @@ export function enqueueOpenSaleTask<T>(task: () => Promise<T>): Promise<T> {
 }
 
 /** Latest snapshot per open sale whose save is queued but hasn't run yet. */
-const pendingSaves = new Map<string, SaveOpenSale>();
+const pendingSaves = new Map<string, Omit<SaveOpenSale, "isNew">>();
+
+/** Opened here and not stored yet. Saving any other one never stores it
+ * anew: another till may have completed it meanwhile. */
+const unsaved = new Set<string>();
+
+/** Opened at this till while the app runs; only these are reused or
+ * cleared away when empty, never a tab another till works in. */
+const own = new Set<string>();
+
+/** Completed or cancelled here: news of it from another till comes late. */
+const closed = new Set<string>();
+
+/**
+ * Why an open sale can't be saved or completed: another till completed or
+ * cancelled it. Same text as CLOSED_ELSEWHERE in
+ * src-tauri/src/features/open_sale/model.rs.
+ */
+const CLOSED_ELSEWHERE = "Dieser Verkauf wurde an einer anderen Kasse abgeschlossen oder abgebrochen";
+
+export function isClosedElsewhere(err: unknown): boolean {
+  return err instanceof Error && err.message.includes(CLOSED_ELSEWHERE);
+}
+
+/** Marks a sale just opened here, to be stored for the first time. */
+export function markNewOpenSale(id: string) {
+  unsaved.add(id);
+  own.add(id);
+}
+
+export function isOwnOpenSale(id: string): boolean {
+  return own.has(id);
+}
+
+/** A change of this sale is still to be saved here: it is newer than news from another till. */
+export function hasPendingSave(id: string): boolean {
+  return pendingSaves.has(id);
+}
+
+export function isUnsavedOpenSale(id: string): boolean {
+  return unsaved.has(id);
+}
+
+export function wasClosedHere(id: string): boolean {
+  return closed.has(id);
+}
+
+/** The sale is completed or cancelled (here or at another till): its queued save is dropped. */
+export function forgetOpenSale(id: string) {
+  pendingSaves.delete(id);
+  unsaved.delete(id);
+  closed.add(id);
+}
 
 export interface OpenSaleSyncError {
   message: string;
@@ -45,8 +97,15 @@ export function getOpenSaleSyncError(): OpenSaleSyncError | null {
   return syncError;
 }
 
-/** Persists the open sale; rapid changes are coalesced into one write. */
+/**
+ * Persists the open sale; rapid changes are coalesced into one write. A new
+ * tab is stored (and so shown at the other tills) once something is in it.
+ */
 export function persistOpenSale(sale: OpenSale) {
+  if (unsaved.has(sale.id) && isBlankOpenSale(sale)) {
+    pendingSaves.delete(sale.id);
+    return;
+  }
   const alreadyQueued = pendingSaves.has(sale.id);
   pendingSaves.set(sale.id, toSnapshot(sale));
   if (alreadyQueued) return;
@@ -55,13 +114,17 @@ export function persistOpenSale(sale: OpenSale) {
     // Deleted after this save was queued.
     if (!snapshot) return;
     pendingSaves.delete(sale.id);
-    await openSaleApi.save(snapshot);
+    await openSaleApi.save({ ...snapshot, isNew: unsaved.has(sale.id) });
+    unsaved.delete(sale.id);
     setSyncError(null);
   }).catch(reportFailure);
 }
 
 export function deleteOpenSale(id: string) {
-  pendingSaves.delete(id);
+  const stored = !unsaved.has(id);
+  forgetOpenSale(id);
+  // Never stored: nothing to delete, nothing to tell the other tills.
+  if (!stored) return;
   enqueueOpenSaleTask(() => openSaleApi.delete(id)).catch(reportFailure);
 }
 
@@ -70,7 +133,7 @@ export function loadOpenSales(): Promise<OpenSale[]> {
   return enqueueOpenSaleTask(() => openSaleApi.list());
 }
 
-function toSnapshot(sale: OpenSale): SaveOpenSale {
+function toSnapshot(sale: OpenSale): Omit<SaveOpenSale, "isNew"> {
   return {
     id: sale.id,
     number: sale.number,

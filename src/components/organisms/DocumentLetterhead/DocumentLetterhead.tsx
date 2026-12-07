@@ -1,4 +1,4 @@
-import { countryName } from "../../../types/customer";
+import { countryName, customerName } from "../../../types/customer";
 import type { CompanyProfile } from "../../../types/companyProfile";
 import type { Customer } from "../../../types/customer";
 
@@ -7,9 +7,12 @@ export interface DocumentLetterheadProps {
   customer: Customer;
 }
 
+/** Empty for a customer known by the company only. */
 function recipientName(customer: Customer): string {
+  const name = customerName(customer);
+  if (!name) return "";
   const title = customer.gender === "male" ? "Herr " : customer.gender === "female" ? "Frau " : "";
-  return `${title}${customer.firstName} ${customer.lastName}`;
+  return `${title}${name}`;
 }
 
 /** Top of invoices and reminders: the shop's details and the customer's address. */
@@ -31,7 +34,7 @@ export function DocumentLetterhead({ company, customer }: DocumentLetterheadProp
       <address className="invoice-recipient">
         <span className="invoice-sender-line">{senderLine}</span>
         {customer.company && <span>{customer.company}</span>}
-        <span>{recipientName(customer)}</span>
+        {recipientName(customer) && <span>{recipientName(customer)}</span>}
         {customer.street && <span>{customer.street}</span>}
         {(customer.postalCode || customer.city) && (
           <span>{[customer.postalCode, customer.city].filter(Boolean).join(" ")}</span>

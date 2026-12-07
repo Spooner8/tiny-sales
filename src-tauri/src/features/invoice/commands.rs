@@ -1,7 +1,10 @@
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_opener::OpenerExt;
 
+use serde_json::json;
+
 use crate::error::AppError;
+use crate::features::devices::remote_link;
 use crate::pdf;
 use crate::state::AppState;
 
@@ -21,10 +24,21 @@ pub async fn get_invoice(state: State<'_, AppState>, id: i64) -> Result<InvoiceD
     InvoiceService::get(&pool, id).await
 }
 
+// The PDF commands run where the user is, also on a computer connected to a
+// main till: printing and opening happen there, the PDF is stored with the
+// data on the main till.
+
 /// Prints the invoice the calling window currently shows to PDF and stores
 /// it, unless a PDF was stored before.
 #[tauri::command]
 pub async fn store_invoice_pdf(window: WebviewWindow, state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
+    if let Some(remote) = remote_link(window.app_handle()) {
+        if remote.call::<bool>("invoice_pdf_exists", json!({ "id": id })).await? {
+            return Ok(());
+        }
+        let pdf = pdf::print_to_pdf(&window).await?;
+        return remote.call::<()>("put_invoice_pdf", json!({ "id": id, "pdf": pdf })).await;
+    }
     // The database stays unlocked while printing, which takes a moment.
     if InvoiceService::has_pdf(&*state.pool().await?, id).await? {
         return Ok(());
@@ -37,7 +51,7 @@ pub async fn store_invoice_pdf(window: WebviewWindow, state: State<'_, AppState>
 /// Opens the stored PDF in the default PDF viewer.
 #[tauri::command]
 pub async fn open_invoice_pdf(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
-    let pdf = InvoiceService::pdf(&*state.pool().await?, id).await?;
+    let pdf = invoice_pdf(&app, &state, id).await?;
     open_pdf(&app, &pdf, &format!("Rechnung-{}.pdf", qr_bill::invoice_number(id)))
 }
 
@@ -52,10 +66,24 @@ fn open_pdf(app: &AppHandle, pdf: &[u8], file_name: &str) -> Result<(), AppError
         .map_err(|err| AppError::Config(format!("PDF konnte nicht geöffnet werden: {err}")))
 }
 
+async fn invoice_pdf(app: &AppHandle, state: &State<'_, AppState>, id: i64) -> Result<Vec<u8>, AppError> {
+    match remote_link(app) {
+        Some(remote) => remote.call("get_invoice_pdf", json!({ "id": id })).await,
+        None => InvoiceService::pdf(&*state.pool().await?, id).await,
+    }
+}
+
+async fn reminder_pdf(app: &AppHandle, state: &State<'_, AppState>, id: i64) -> Result<(Vec<u8>, String), AppError> {
+    match remote_link(app) {
+        Some(remote) => remote.call("get_invoice_reminder_pdf", json!({ "id": id })).await,
+        None => InvoiceService::reminder_pdf(&*state.pool().await?, id).await,
+    }
+}
+
 /// Writes the stored PDF to `path`, chosen by the user.
 #[tauri::command]
-pub async fn save_invoice_pdf(state: State<'_, AppState>, id: i64, path: String) -> Result<(), AppError> {
-    let pdf = InvoiceService::pdf(&*state.pool().await?, id).await?;
+pub async fn save_invoice_pdf(app: AppHandle, state: State<'_, AppState>, id: i64, path: String) -> Result<(), AppError> {
+    let pdf = invoice_pdf(&app, &state, id).await?;
     std::fs::write(&path, pdf).map_err(|err| AppError::Config(format!("PDF konnte nicht gespeichert werden: {err}")))
 }
 
@@ -89,6 +117,13 @@ pub async fn store_invoice_reminder_pdf(
     state: State<'_, AppState>,
     id: i64,
 ) -> Result<(), AppError> {
+    if let Some(remote) = remote_link(window.app_handle()) {
+        if remote.call::<bool>("invoice_reminder_pdf_exists", json!({ "id": id })).await? {
+            return Ok(());
+        }
+        let pdf = pdf::print_to_pdf(&window).await?;
+        return remote.call::<()>("put_invoice_reminder_pdf", json!({ "id": id, "pdf": pdf })).await;
+    }
     // The database stays unlocked while printing, which takes a moment.
     if InvoiceService::reminder_has_pdf(&*state.pool().await?, id).await? {
         return Ok(());
@@ -100,12 +135,17 @@ pub async fn store_invoice_reminder_pdf(
 
 #[tauri::command]
 pub async fn open_invoice_reminder_pdf(app: AppHandle, state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
-    let (pdf, file_name) = InvoiceService::reminder_pdf(&*state.pool().await?, id).await?;
+    let (pdf, file_name) = reminder_pdf(&app, &state, id).await?;
     open_pdf(&app, &pdf, &file_name)
 }
 
 #[tauri::command]
-pub async fn save_invoice_reminder_pdf(state: State<'_, AppState>, id: i64, path: String) -> Result<(), AppError> {
-    let (pdf, _) = InvoiceService::reminder_pdf(&*state.pool().await?, id).await?;
+pub async fn save_invoice_reminder_pdf(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: i64,
+    path: String,
+) -> Result<(), AppError> {
+    let (pdf, _) = reminder_pdf(&app, &state, id).await?;
     std::fs::write(&path, pdf).map_err(|err| AppError::Config(format!("PDF konnte nicht gespeichert werden: {err}")))
 }

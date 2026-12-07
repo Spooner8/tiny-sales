@@ -4,14 +4,16 @@ use crate::error::AppError;
 
 use super::model::{Customer, NewCustomer};
 
-const SELECT_FIELDS: &str = "id, first_name, last_name, street, postal_code, city, country, phone, mobile, email, gender, company, note, additional_info, active, created_at, updated_at";
+const SELECT_FIELDS: &str = "id, first_name, last_name, street, postal_code, city, country, phone, mobile, email, gender, address_form, company, note, additional_info, active, created_at, updated_at";
 
 pub struct CustomerRepository;
 
 impl CustomerRepository {
     pub async fn list(pool: &SqlitePool) -> Result<Vec<Customer>, AppError> {
         let customers = sqlx::query_as::<_, Customer>(&format!(
-            "SELECT {SELECT_FIELDS} FROM customer ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE"
+            "SELECT {SELECT_FIELDS} FROM customer
+             ORDER BY COALESCE(NULLIF(last_name, ''), NULLIF(first_name, ''), company) COLLATE NOCASE,
+                      first_name COLLATE NOCASE"
         ))
         .fetch_all(pool)
         .await?;
@@ -28,8 +30,8 @@ impl CustomerRepository {
 
     pub async fn create<'e>(executor: impl Executor<'e, Database = Sqlite>, input: &NewCustomer) -> Result<i64, AppError> {
         let id = sqlx::query(
-            "INSERT INTO customer (first_name, last_name, street, postal_code, city, country, phone, mobile, email, gender, company, note, additional_info)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO customer (first_name, last_name, street, postal_code, city, country, phone, mobile, email, gender, address_form, company, note, additional_info)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&input.first_name)
         .bind(&input.last_name)
@@ -41,6 +43,7 @@ impl CustomerRepository {
         .bind(&input.mobile)
         .bind(&input.email)
         .bind(&input.gender)
+        .bind(&input.address_form)
         .bind(&input.company)
         .bind(&input.note)
         .bind(&input.additional_info)
@@ -59,7 +62,8 @@ impl CustomerRepository {
         sqlx::query(
             "UPDATE customer
              SET first_name = ?, last_name = ?, street = ?, postal_code = ?, city = ?, country = ?, phone = ?, mobile = ?, email = ?,
-                 gender = ?, company = ?, note = ?, additional_info = ?, active = ?, updated_at = CURRENT_TIMESTAMP
+                 gender = ?, address_form = ?, company = ?, note = ?, additional_info = ?, active = ?,
+                 updated_at = CURRENT_TIMESTAMP
              WHERE id = ?",
         )
         .bind(&input.first_name)
@@ -72,6 +76,7 @@ impl CustomerRepository {
         .bind(&input.mobile)
         .bind(&input.email)
         .bind(&input.gender)
+        .bind(&input.address_form)
         .bind(&input.company)
         .bind(&input.note)
         .bind(&input.additional_info)

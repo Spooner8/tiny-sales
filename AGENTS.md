@@ -30,7 +30,7 @@ Before declaring work done, run `npm run build` and `cargo test` - this is exact
 - `service.rs` - validation and business rules
 - `commands.rs` - thin `#[tauri::command]` layer, delegates to the service
 
-Every new command must be registered in `generate_handler!` in `src-tauri/src/lib.rs`. Errors go through `AppError` (`error.rs`); its messages reach the user, so they are in **German**. New plugin permissions go into `src-tauri/capabilities/default.json`.
+Every new command must be registered in `generate_handler!` in `src-tauri/src/lib.rs`, and listed once for computers connected to a main till: in `offered!` (`src-tauri/src/features/devices/rpc.rs`) if it is about the shared data, otherwise in `LOCAL_COMMANDS` or `MAIN_ONLY_COMMANDS` (`src/lib/api/client.ts`). A test checks this. Errors go through `AppError` (`error.rs`); its messages reach the user, so they are in **German**. New plugin permissions go into `src-tauri/capabilities/default.json`.
 
 **Frontend (`src`)**:
 

@@ -16,8 +16,8 @@ import {
 } from "../../../lib/customerChecks";
 import { placesForPostalCode } from "../../../lib/postalCodes";
 import { usePostalCodePlacesQuery } from "../../../hooks/usePostalCodes";
-import { COUNTRIES, GENDER_LABELS, GENDERS } from "../../../types/customer";
-import type { Customer, Gender, NewCustomer } from "../../../types/customer";
+import { ADDRESS_FORM_LABELS, ADDRESS_FORMS, COUNTRIES, GENDER_LABELS, GENDERS } from "../../../types/customer";
+import type { AddressForm, Customer, Gender, NewCustomer } from "../../../types/customer";
 
 export interface CustomerFormValues extends NewCustomer {
   active: boolean;
@@ -33,7 +33,7 @@ export interface CustomerFormProps {
   onCancel: () => void;
 }
 
-type TextKey = Exclude<keyof NewCustomer, "gender" | "country">;
+type TextKey = Exclude<keyof NewCustomer, "gender" | "addressForm" | "country">;
 
 const COUNTRY_OPTIONS = COUNTRIES.map((c) => ({ value: c.code, label: c.name }));
 
@@ -44,6 +44,8 @@ const GENDER_OPTIONS = [
   ...GENDERS.map((g) => ({ value: g, label: GENDER_LABELS[g] })),
 ];
 
+const ADDRESS_FORM_OPTIONS = ADDRESS_FORMS.map((form) => ({ value: form, label: ADDRESS_FORM_LABELS[form] }));
+
 const FIELDS: {
   key: TextKey;
   label: string;
@@ -53,8 +55,8 @@ const FIELDS: {
   type?: "email" | "tel";
 }[] = [
   { key: "company", label: "Firma", full: true },
-  { key: "firstName", label: "Vorname *" },
-  { key: "lastName", label: "Nachname *" },
+  { key: "firstName", label: "Vorname" },
+  { key: "lastName", label: "Nachname" },
   { key: "street", label: "Strasse und Hausnummer", placeholder: "z.B. Bahnhofstrasse 1" },
   { key: "postalCode", label: "PLZ", placeholder: "z.B. 8000" },
   { key: "city", label: "Ort", placeholder: "z.B. Zürich" },
@@ -86,6 +88,7 @@ export function CustomerForm({ initial, customers, submitting, errorMessage, onS
     return record;
   });
   const [gender, setGender] = useState<Gender | null>(initial?.gender ?? null);
+  const [addressForm, setAddressForm] = useState<AddressForm>(initial?.addressForm ?? "formal");
   const [country, setCountry] = useState(initial?.country ?? "CH");
   const [active, setActive] = useState(initial?.active ?? true);
   const [errors, setErrors] = useState<Partial<Record<TextKey, string>>>({});
@@ -112,10 +115,15 @@ export function CustomerForm({ initial, customers, submitting, errorMessage, onS
   // Shown as soon as the names match, so the additional info can be
   // filled in before saving.
   const duplicate =
-    values.firstName.trim() && values.lastName.trim()
+    values.firstName.trim() || values.lastName.trim() || values.company.trim()
       ? findDuplicateCustomer(
           customers,
-          { firstName: values.firstName, lastName: values.lastName, additionalInfo: values.additionalInfo },
+          {
+            firstName: values.firstName,
+            lastName: values.lastName,
+            company: values.company,
+            additionalInfo: values.additionalInfo,
+          },
           initial?.id ?? null,
         )
       : null;
@@ -127,8 +135,10 @@ export function CustomerForm({ initial, customers, submitting, errorMessage, onS
   function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const nextErrors: Partial<Record<TextKey, string>> = {};
-    if (!values.firstName.trim()) nextErrors.firstName = "Vorname ist ein Pflichtfeld";
-    if (!values.lastName.trim()) nextErrors.lastName = "Nachname ist ein Pflichtfeld";
+    // A customer may be known by the company or one of the names only.
+    if (!values.firstName.trim() && !values.lastName.trim() && !values.company.trim()) {
+      nextErrors.company = "Bitte Vorname, Nachname oder Firma erfassen";
+    }
     if (values.email.trim() && !isValidEmail(values.email.trim())) {
       nextErrors.email = "Ungültige E-Mail-Adresse, z.B. name@beispiel.ch";
     }
@@ -150,6 +160,7 @@ export function CustomerForm({ initial, customers, submitting, errorMessage, onS
       mobile: emptyToNull(values.mobile),
       email: emptyToNull(values.email),
       gender,
+      addressForm,
       company: emptyToNull(values.company),
       note: emptyToNull(values.note),
       additionalInfo: emptyToNull(values.additionalInfo),
@@ -215,6 +226,16 @@ export function CustomerForm({ initial, customers, submitting, errorMessage, onS
                   value={gender ?? NO_GENDER}
                   onValueChange={(value) => setGender(value === NO_GENDER ? null : (value as Gender))}
                   options={GENDER_OPTIONS}
+                />
+              </FormField>
+            )}
+            {field.key === "email" && (
+              <FormField label="Anrede auf Rechnungen und Mahnungen" htmlFor="customer-address-form">
+                <Select
+                  id="customer-address-form"
+                  value={addressForm}
+                  onValueChange={(value) => setAddressForm(value as AddressForm)}
+                  options={ADDRESS_FORM_OPTIONS}
                 />
               </FormField>
             )}

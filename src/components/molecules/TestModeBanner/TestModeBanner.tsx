@@ -4,7 +4,8 @@ import { Button } from "../../atoms/Button";
 
 export interface TestModeBannerProps {
   switching?: boolean;
-  onExit: () => void;
+  /** Without it, there is no button to leave the test mode. */
+  onExit?: () => void;
 }
 
 export function TestModeBanner({ switching, onExit }: TestModeBannerProps) {
@@ -14,16 +15,18 @@ export function TestModeBanner({ switching, onExit }: TestModeBannerProps) {
         <FlaskConical size={16} />
         Test-Modus – es wird die Test-Datenbank verwendet, produktive Daten bleiben unberührt.
       </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className="border border-warning-foreground/40 text-warning-foreground hover:bg-warning-foreground/10 hover:text-warning-foreground"
-        disabled={switching}
-        onClick={onExit}
-      >
-        Zum Produktivsystem wechseln
-      </Button>
+      {onExit && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          className="border border-warning-foreground/40 text-warning-foreground hover:bg-warning-foreground/10 hover:text-warning-foreground"
+          disabled={switching}
+          onClick={onExit}
+        >
+          Zum Produktivsystem wechseln
+        </Button>
+      )}
     </div>
   );
 }

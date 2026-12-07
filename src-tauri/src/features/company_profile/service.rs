@@ -2,6 +2,7 @@ use sqlx::SqlitePool;
 
 use crate::error::AppError;
 
+use crate::features::customer::service::ADDRESS_FORMS;
 use crate::features::invoice::qr_bill;
 
 use super::model::CompanyProfile;
@@ -35,6 +36,9 @@ impl CompanyProfileService {
         if input.reminder_fee_cents < 0 {
             return Err(AppError::Validation("Mahngebühr darf nicht negativ sein".into()));
         }
+        if !ADDRESS_FORMS.contains(&input.checkout_address_form.as_str()) {
+            return Err(AppError::Validation("Unbekannte Anrede an der Kasse".into()));
+        }
         let profile = CompanyProfile {
             name: input.name.trim().to_string(),
             street: input.street.trim().to_string(),
@@ -44,6 +48,9 @@ impl CompanyProfileService {
             vat_number: input.vat_number.trim().to_string(),
             receipt_thanks: input.receipt_thanks.trim().to_string(),
             receipt_signature: input.receipt_signature.trim().to_string(),
+            receipt_thanks_informal: input.receipt_thanks_informal.trim().to_string(),
+            receipt_signature_informal: input.receipt_signature_informal.trim().to_string(),
+            checkout_address_form: input.checkout_address_form,
             logo: Self::validate_image(input.logo, "Logo")?,
             logo_mark: Self::validate_image(input.logo_mark, "Logo-Symbol")?,
             iban: qr_bill::format_iban(&iban),

@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import { Button } from "../../atoms/Button";
 import { ExcelExchange } from "../ExcelExchange";
+import { useRemoteStatus } from "../../../hooks/useDevices";
 import {
   useBackupDatabase,
   useCreateDatabase,
@@ -15,6 +16,22 @@ import { confirmAction } from "../../../lib/confirm";
 import { pickExistingDatabase, pickNewDatabasePath } from "../../../lib/databaseFiles";
 
 export function DataSettings() {
+  const remote = useRemoteStatus();
+  if (remote.connected) {
+    return (
+      <div className="settings-section">
+        <h2>Daten der Hauptkasse</h2>
+        <p>
+          Dieser Computer arbeitet mit den Daten der Hauptkasse «{remote.mainName}». Excel-Import und -Export,
+          Datensicherung und die Wahl der Datenbank gibt es nur direkt an der Hauptkasse.
+        </p>
+      </div>
+    );
+  }
+  return <OwnDataSettings />;
+}
+
+function OwnDataSettings() {
   const { data: dbPath, isLoading, error } = useDbPathQuery();
   const { data: testMode } = useTestModeQuery();
   const openDatabase = useOpenDatabase();

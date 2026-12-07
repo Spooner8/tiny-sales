@@ -9,7 +9,7 @@ use super::model::{CustomerOrderItemRecord, CustomerOrderRecord, PreparedOrderIt
 
 const SELECT_ORDER: &str = "
     SELECT customer_order.id as id, customer_order.customer_id as customer_id,
-           customer.first_name || ' ' || customer.last_name as customer_name, customer.company as customer_company,
+           TRIM(customer.first_name || ' ' || customer.last_name) as customer_name, customer.company as customer_company,
            customer_order.status as status, customer_order.payment_method as payment_method,
            customer_order.discount_kind as discount_kind, customer_order.discount_value as discount_value,
            customer_order.discount_cumulative as discount_cumulative, customer_order.sale_id as sale_id,

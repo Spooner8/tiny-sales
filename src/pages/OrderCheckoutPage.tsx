@@ -1,5 +1,5 @@
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { Button } from "../components/atoms/Button";
 import { PageHeader } from "../components/molecules/PageHeader";
@@ -9,13 +9,13 @@ import type { PaymentConfirmDetails } from "../components/organisms/PaymentPanel
 import { Receipt } from "../components/templates/Receipt";
 import { useCompanyProfileQuery } from "../hooks/useCompanyProfile";
 import { useCompleteCustomerOrder, useCustomerOrderQuery } from "../hooks/useCustomerOrders";
-import { useReceiptPaperSizeQuery, useSetReceiptPaperSize } from "../hooks/useSettings";
+import { useReceiptPreviewQuery, useSaleReceiptPrinter } from "../hooks/useReceiptPrinter";
+import { useReceiptPaperSizeQuery } from "../hooks/useSettings";
 import { lineFromOrderItem, saleDiscountDraft, toDiscountableLines } from "../lib/customerOrders";
 import type { SaleDiscountDraft } from "../lib/money/discount";
 import { customerLabel } from "../types/customer";
 import { CHECKOUT_PAYMENT_METHODS, formatReceiptNumber, paidAtCheckout } from "../types/sale";
 import type { SaleWithItems } from "../types/sale";
-import type { ReceiptPaperSize } from "../types/settings";
 
 /**
  * Completes an order at the checkout: payment as for a sale, then the
@@ -27,18 +27,14 @@ export function OrderCheckoutPage() {
   const { orderId } = useParams({ from: "/orders/$orderId/checkout" });
   const { data: order, error } = useCustomerOrderQuery(Number(orderId));
   const { data: company } = useCompanyProfileQuery();
-  const { data: defaultPaperSize } = useReceiptPaperSizeQuery();
-  const setReceiptPaperSize = useSetReceiptPaperSize();
+  const { data: paperSize } = useReceiptPaperSizeQuery();
   const completeOrder = useCompleteCustomerOrder();
+  const receiptPrinter = useSaleReceiptPrinter();
 
   const [completedSale, setCompletedSale] = useState<SaleWithItems | null>(null);
-  const [paperSize, setPaperSize] = useState<ReceiptPaperSize>("A4");
+  const receiptPreview = useReceiptPreviewQuery(completedSale);
   // The discount can still be adjusted here; the order itself keeps its own.
   const [discountDraft, setDiscountDraft] = useState<SaleDiscountDraft | null>(null);
-
-  useEffect(() => {
-    if (defaultPaperSize) setPaperSize(defaultPaperSize);
-  }, [defaultPaperSize]);
 
   const title = `Kasse – Auftrag ${orderId}`;
 
@@ -49,12 +45,21 @@ export function OrderCheckoutPage() {
         <Receipt
           sale={completedSale}
           company={company}
-          paperSize={paperSize}
-          onPaperSizeChange={(size) => {
-            setPaperSize(size);
-            setReceiptPaperSize.mutate(size);
-          }}
+          paperSize={paperSize ?? "A4"}
+          printAutomatically={receiptPrinter.printAutomatically}
           onNewSale={() => void navigate({ to: "/" })}
+          receiptPrinter={
+            receiptPrinter.enabled
+              ? {
+                  onPrint: (copy) => receiptPrinter.print(completedSale, copy),
+                  printing: receiptPrinter.printing,
+                  printed: receiptPrinter.printed(completedSale.sale.id),
+                  error: receiptPrinter.printError ?? receiptPrinter.drawerError,
+                  preview: receiptPreview.data,
+                  previewError: receiptPreview.error?.message ?? null,
+                }
+              : undefined
+          }
         />
       </section>
     );
@@ -91,7 +96,9 @@ export function OrderCheckoutPage() {
         cashGivenCents: details.cashGivenCents,
         discount: details.discount,
       },
-      { onSuccess: (result) => setCompletedSale(result.sale) },
+      {
+        onSuccess: (result) => setCompletedSale(result.sale),
+      },
     );
   }
 
@@ -112,6 +119,7 @@ export function OrderCheckoutPage() {
       <p className="order-meta">
         Kunde: <strong>{customerLabel(order.customerName, order.customerCompany)}</strong>
       </p>
+      {receiptPrinter.drawerError && <p className="field-error">{receiptPrinter.drawerError}</p>}
       <OrderItemsTable lines={lines} />
       <div style={{ marginTop: 24 }}>
         <PaymentPanel
@@ -124,6 +132,10 @@ export function OrderCheckoutPage() {
           submitting={completeOrder.isPending}
           errorMessage={completeOrder.error?.message}
           onConfirm={handleConfirm}
+          onReviewChange={(details) => {
+            completeOrder.reset();
+            if (details) receiptPrinter.onPaymentReview(details.paymentMethod);
+          }}
         />
       </div>
     </section>

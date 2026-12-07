@@ -8,7 +8,9 @@ import { CustomerForm } from "../components/organisms/CustomerForm";
 import { SaleCustomerPanel } from "../components/organisms/SaleCustomerPanel";
 import { SaleReturnPanel } from "../components/organisms/SaleReturnPanel";
 import { SalesTable } from "../components/organisms/SalesTable";
+import { Button } from "../components/atoms/Button";
 import { useCreateCustomer, useCustomersQuery } from "../hooks/useCustomers";
+import { useSaleReceiptPrinter } from "../hooks/useReceiptPrinter";
 import {
   useCreateSaleReturn,
   useSaleQuery,
@@ -43,11 +45,13 @@ export function SalesPage() {
   const setCustomer = useSetSaleCustomer();
   const createCustomer = useCreateCustomer();
   const [creatingCustomer, setCreatingCustomer] = useState(false);
+  const receiptPrinter = useSaleReceiptPrinter();
 
   function showDetails(saleId: number | null) {
     setSelectedId(saleId);
     createReturn.reset();
     setCustomer.reset();
+    receiptPrinter.resetErrors();
   }
 
   return (
@@ -83,6 +87,21 @@ export function SalesPage() {
           <p>Wird geladen...</p>
         ) : (
           <>
+            {receiptPrinter.enabled && (
+              <div className="form-actions">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => receiptPrinter.print(saleDetail, true)}
+                  disabled={receiptPrinter.printing}
+                >
+                  {receiptPrinter.printing ? "Wird gedruckt..." : "Kopie auf Bondrucker drucken"}
+                </Button>
+              </div>
+            )}
+            {(receiptPrinter.printError ?? receiptPrinter.drawerError) && (
+              <p className="field-error">{receiptPrinter.printError ?? receiptPrinter.drawerError}</p>
+            )}
             {saleDetail.sale.customerOrderId !== null && (
               <p className="sale-order-links">
                 {customerLabel(saleDetail.sale.customerName ?? "", saleDetail.sale.customerCompany)} ·{" "}
@@ -119,7 +138,10 @@ export function SalesPage() {
               submitting={createReturn.isPending}
               errorMessage={createReturn.error?.message}
               onSubmit={({ items, refundMethod }) => {
-                createReturn.mutate({ saleId: saleDetail.sale.id, refundMethod, items });
+                createReturn.mutate(
+                  { saleId: saleDetail.sale.id, refundMethod, items },
+                  { onSuccess: () => receiptPrinter.afterRefund(refundMethod) },
+                );
               }}
             />
             {/* Nested, so it stays usable above the details and Escape closes only this one. */}

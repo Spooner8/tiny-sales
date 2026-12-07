@@ -3,6 +3,7 @@ use std::str::FromStr;
 use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 
 use crate::error::AppError;
+use crate::features::open_sale::model::CLOSED_ELSEWHERE;
 use crate::features::open_sale::repository::OpenSaleRepository;
 
 use super::model::{
@@ -102,7 +103,7 @@ const SALE_ORDER_JOINS: &str = "
     LEFT JOIN invoice ON invoice.sale_id = sale.id";
 
 pub const CUSTOMER_NAME_SQL: &str =
-    "CASE WHEN customer.id IS NULL THEN NULL ELSE customer.first_name || ' ' || customer.last_name END";
+    "CASE WHEN customer.id IS NULL THEN NULL ELSE TRIM(customer.first_name || ' ' || customer.last_name) END";
 
 pub struct SaleRepository;
 
@@ -172,8 +173,12 @@ impl SaleRepository {
                 .await?;
         }
 
+        // Completing it on two tills at once books it once: the second one
+        // finds it gone and its whole transaction is rolled back.
         if let Some(open_sale_id) = &prepared.open_sale_id {
-            OpenSaleRepository::delete_in(tx, open_sale_id).await?;
+            if !OpenSaleRepository::delete_in(tx, open_sale_id).await? {
+                return Err(AppError::Conflict(CLOSED_ELSEWHERE.into()));
+            }
         }
 
         Ok(sale_id)

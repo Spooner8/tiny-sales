@@ -80,7 +80,7 @@ export interface Sale {
   vatCents: number | null;
   /** Set for sales that completed a customer order. */
   customerOrderId: number | null;
-  /** The order's customer, or the one assigned to the sale afterwards. */
+  /** The order's customer, or the one assigned to the sale afterwards; empty if known by the company only. */
   customerName: string | null;
   customerCompany: string | null;
   /** Set for sales paid by invoice. */

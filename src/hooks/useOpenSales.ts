@@ -6,6 +6,7 @@ import {
   deleteOpenSale,
   getOpenSaleSyncError,
   loadOpenSales,
+  markNewOpenSale,
   newOpenSaleId,
   nextOpenSaleNumber,
   persistOpenSale,
@@ -50,6 +51,7 @@ export function useOpenSaleActions() {
         items: [],
       };
       queryClient.setQueryData<OpenSale[]>(OPEN_SALES_KEY, [...sales, sale].sort((a, b) => a.number - b.number));
+      markNewOpenSale(sale.id);
       persistOpenSale(sale);
       return sale;
     }
