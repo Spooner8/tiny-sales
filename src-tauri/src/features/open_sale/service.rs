@@ -1,10 +1,10 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use sqlx::SqlitePool;
 
 use crate::error::AppError;
 
-use super::model::{OpenSale, SaveOpenSale};
+use super::model::{LineDiscountDraft, OpenSale, OpenSaleItem, SaleDiscountDraft, SaveOpenSale};
 use super::repository::OpenSaleRepository;
 
 // "price" (a new unit price) may still be stored in sales opened before
@@ -54,5 +54,49 @@ impl OpenSaleService {
 
     pub async fn delete(pool: &SqlitePool, id: &str) -> Result<(), AppError> {
         OpenSaleRepository::delete(pool, id).await
+    }
+
+    /// The open sale as stored, if it still is.
+    pub async fn get(pool: &SqlitePool, id: &str) -> Result<Option<OpenSale>, AppError> {
+        Ok(Self::list(pool).await?.into_iter().find(|sale| sale.id == id))
+    }
+
+    /// Quantity per article held by all open sales.
+    pub async fn reserved_quantities(pool: &SqlitePool) -> Result<HashMap<i64, i64>, AppError> {
+        OpenSaleRepository::reserved_quantities(pool).await
+    }
+
+    /// Opens a sale prepared elsewhere (on a phone) as a new tab, with the
+    /// smallest tab number not taken; `items` as article id and quantity.
+    pub async fn open_prepared(
+        pool: &SqlitePool,
+        label: Option<String>,
+        items: &[(i64, i64)],
+    ) -> Result<OpenSale, AppError> {
+        let used: HashSet<i64> = Self::list(pool).await?.into_iter().map(|sale| sale.number).collect();
+        let number = (1..).find(|n| !used.contains(n)).unwrap_or(1);
+        let id = uuid::Uuid::new_v4().to_string();
+        let none = || LineDiscountDraft { kind: "none".into(), input: String::new() };
+        Self::save(
+            pool,
+            SaveOpenSale {
+                is_new: true,
+                id: id.clone(),
+                number,
+                label,
+                discount: SaleDiscountDraft { kind: "none".into(), input: String::new(), cumulative: false },
+                pickup_number: String::new(),
+                items: items
+                    .iter()
+                    .map(|&(article_id, quantity)| OpenSaleItem { article_id, quantity, discount: none() })
+                    .collect(),
+            },
+        )
+        .await?;
+        Self::list(pool)
+            .await?
+            .into_iter()
+            .find(|sale| sale.id == id)
+            .ok_or_else(|| AppError::NotFound("Offener Verkauf".into()))
     }
 }

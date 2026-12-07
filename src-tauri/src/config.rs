@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 use crate::error::AppError;
+use crate::features::devices::model::{RemoteConfig, SharingConfig};
 use crate::features::receipt_printer::model::ReceiptPrinterSettings;
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -16,6 +17,26 @@ pub struct AppConfig {
     /// Per computer: each one sharing a database has its own printer.
     #[serde(default)]
     pub receipt_printer: ReceiptPrinterSettings,
+    /// This computer as the main till other devices connect to.
+    #[serde(default)]
+    pub sharing: SharingConfig,
+    /// This computer connected to a main till instead of its own database.
+    #[serde(default)]
+    pub remote: Option<RemoteConfig>,
+}
+
+/// Serialises read-modify-write of the config file between the device
+/// connections, which change it from background tasks, and everything else.
+static CONFIG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Loads the config, lets `change` modify it and saves it, without another
+/// `update_config` slipping in between.
+pub fn update_config<T>(app: &AppHandle, change: impl FnOnce(&mut AppConfig) -> T) -> Result<T, AppError> {
+    let _guard = CONFIG_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut config = load_config(app)?;
+    let result = change(&mut config);
+    save_config(app, &config)?;
+    Ok(result)
 }
 
 fn config_file_path(app: &AppHandle) -> Result<PathBuf, AppError> {

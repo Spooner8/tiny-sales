@@ -4,6 +4,7 @@ import { ColorSchemePicker } from "../../molecules/ColorSchemePicker";
 import { FormField } from "../../molecules/FormField";
 import { Checkbox } from "../../ui/checkbox";
 import { useAppVersionQuery, useInstallUpdate, useUpdateCheckQuery } from "../../../hooks/useAppUpdate";
+import { useRemoteStatus } from "../../../hooks/useDevices";
 import { useSetTestMode, useTestModeQuery } from "../../../hooks/useSettings";
 import { useTheme } from "../../../hooks/useTheme";
 import { THEME_LABELS, THEME_PREFERENCES } from "../../../lib/theme";
@@ -14,6 +15,7 @@ export function SystemSettings() {
   const theme = useTheme();
   const { data: testMode } = useTestModeQuery();
   const setTestMode = useSetTestMode();
+  const remote = useRemoteStatus();
 
   const { data: appVersion } = useAppVersionQuery();
   const updateCheck = useUpdateCheckQuery();
@@ -87,11 +89,14 @@ export function SystemSettings() {
           <Checkbox
             id="test-mode"
             checked={testMode ?? false}
-            disabled={testMode === undefined || setTestMode.isPending}
+            disabled={testMode === undefined || setTestMode.isPending || remote.connected}
             onCheckedChange={(checked) => setTestMode.mutate(checked)}
           />
           <label htmlFor="test-mode">Test-Modus aktiv</label>
         </div>
+        {remote.connected && (
+          <p className="muted">Dieser Computer ist mit einer Hauptkasse verbunden: der Test-Modus wird dort umgeschaltet.</p>
+        )}
         {setTestMode.error && <p className="field-error">{setTestMode.error.message}</p>}
       </div>
 

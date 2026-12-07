@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { saleApi } from "../lib/api/sale";
-import { enqueueOpenSaleTask } from "../lib/openSales";
+import { enqueueOpenSaleTask, forgetOpenSale } from "../lib/openSales";
 import type { OpenSale } from "../types/openSale";
 import type { NewSale, NewSaleReturn } from "../types/sale";
 import { OPEN_SALES_KEY } from "./useOpenSales";
@@ -14,6 +14,7 @@ export function useCreateSale() {
     mutationFn: (input: NewSale) => enqueueOpenSaleTask(() => saleApi.create(input)),
     onSuccess: (_sale, input) => {
       if (input.openSaleId) {
+        forgetOpenSale(input.openSaleId);
         queryClient.setQueryData<OpenSale[]>(OPEN_SALES_KEY, (prev) =>
           prev?.filter((sale) => sale.id !== input.openSaleId),
         );

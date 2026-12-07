@@ -11,12 +11,14 @@ import { ArticlePicker } from "../components/organisms/ArticlePicker";
 import { Cart } from "../components/organisms/Cart";
 import type { CartLine } from "../components/organisms/Cart";
 import { PaymentPanel } from "../components/organisms/PaymentPanel";
+import { PhoneConnectDialog } from "../components/organisms/PhoneConnectDialog";
 import type { PaymentConfirmDetails } from "../components/organisms/PaymentPanel";
 import { Receipt } from "../components/templates/Receipt";
 import { useArticlesQuery } from "../hooks/useArticles";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { useCompanyProfileQuery } from "../hooks/useCompanyProfile";
 import { useCustomerOrdersQuery } from "../hooks/useCustomerOrders";
+import { useRequestedOpenSaleId } from "../hooks/useDevices";
 import {
   getRememberedOpenSaleId,
   useActiveOpenSaleId,
@@ -39,7 +41,8 @@ import {
   saleDiscountCents,
 } from "../lib/money/discount";
 import type { DiscountableLine, LineDiscountDraft } from "../lib/money/discount";
-import { isBlankOpenSale, openSaleTitle, reservedQuantities } from "../lib/openSales";
+import { isBlankOpenSale, isClosedElsewhere, isOwnOpenSale, openSaleTitle, reservedQuantities } from "../lib/openSales";
+import { addInfoNotice, clearRequestedOpenSale } from "../lib/receivedSales";
 import type { Article } from "../types/article";
 import { customerLabel } from "../types/customer";
 import { ORDER_STATUS_LABELS } from "../types/customerOrder";
@@ -54,6 +57,11 @@ function toDiscountableLines(lines: CartLine[]): DiscountableLine[] {
     lineTotalCents: line.unitPriceCents * line.quantity,
     discounted: line.unitPriceCents < line.article.totalPriceCents,
   }));
+}
+
+/** An empty tab this till opened: the one to work in next, or to clear away. */
+function isOwnBlank(sale: OpenSale): boolean {
+  return isBlankOpenSale(sale) && isOwnOpenSale(sale.id);
 }
 
 export function CheckoutPage() {
@@ -73,6 +81,8 @@ export function CheckoutPage() {
   const [reviewing, setReviewing] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
   const [pickingOrder, setPickingOrder] = useState(false);
+  const [connectingPhone, setConnectingPhone] = useState(false);
+  const requestedSaleId = useRequestedOpenSaleId();
   const navigate = useNavigate();
   const { data: orders } = useCustomerOrdersQuery();
   // Orders paid at the checkout and not completed yet, oldest first.
@@ -89,7 +99,7 @@ export function CheckoutPage() {
     const sales = openSaleActions.getAll();
     const remembered = getRememberedOpenSaleId();
     const next =
-      sales.find((sale) => sale.id === remembered) ?? sales.find(isBlankOpenSale) ?? openSaleActions.create();
+      sales.find((sale) => sale.id === remembered) ?? sales.find(isOwnBlank) ?? openSaleActions.create();
     setActiveId(next.id);
   }, [openSales, activeId, completedSale, openSaleActions]);
 
@@ -220,9 +230,12 @@ export function CheckoutPage() {
     !completedSale && !pickingOrder && !reviewing && articles !== undefined && activeSale !== null,
   );
 
-  /** A sale left without items or name isn't worth keeping as a tab. */
+  /**
+   * A sale left without items or name isn't worth keeping as a tab - if it
+   * was opened here: another till may be working in an empty one of its own.
+   */
   function dropActiveIfBlank() {
-    if (activeSale && isBlankOpenSale(activeSale)) openSaleActions.remove(activeSale.id);
+    if (activeSale && isOwnBlank(activeSale)) openSaleActions.remove(activeSale.id);
   }
 
   function selectSale(id: string) {
@@ -238,7 +251,7 @@ export function CheckoutPage() {
     if (locked) return;
     if (!completedSale && activeSale && isBlankOpenSale(activeSale)) return;
     dropActiveIfBlank();
-    const blank = openSaleActions.getAll().find(isBlankOpenSale);
+    const blank = openSaleActions.getAll().find(isOwnBlank);
     setCompletedSale(null);
     setScanError(null);
     createSale.reset();
@@ -266,6 +279,15 @@ export function CheckoutPage() {
           setCompletedSale(sale);
           setActiveId(null);
         },
+        // Completed at another till a moment earlier (on a shared NAS
+        // database without word from it): nothing was booked here.
+        onError: (err) => {
+          if (!isClosedElsewhere(err)) return;
+          addInfoNotice(`«${openSaleTitle(activeSale)}»: ${err.message}. Hier wurde nichts verbucht.`);
+          setReviewing(false);
+          createSale.reset();
+          openSaleActions.remove(activeSale.id);
+        },
       },
     );
   }
@@ -285,6 +307,20 @@ export function CheckoutPage() {
     setActiveId(null);
     createSale.reset();
   }
+
+  // Another till completed the sale being confirmed here: its tab is gone,
+  // and so is the confirmation.
+  useEffect(() => {
+    if (reviewing && !activeSale && !createSale.isPending) setReviewing(false);
+  }, [reviewing, activeSale, createSale.isPending]);
+
+  // A sale a phone sent, to be shown ("Öffnen" in its notice); waits while
+  // the current sale is being completed.
+  useEffect(() => {
+    if (!requestedSaleId || locked || !openSales?.some((sale) => sale.id === requestedSaleId)) return;
+    clearRequestedOpenSale();
+    selectSale(requestedSaleId);
+  }, [requestedSaleId, locked, openSales]);
 
   const tabBar = openSales && (
     <OpenSaleTabs
@@ -365,6 +401,9 @@ export function CheckoutPage() {
         action={
           <div className="page-header-actions">
             {drawerButton}
+            <Button type="button" variant="secondary" onClick={() => setConnectingPhone(true)}>
+              Handy verbinden
+            </Button>
             <Button type="button" variant="secondary" onClick={() => setPickingOrder(true)}>
               Auftrag abrechnen{ordersToCheckOut.length > 0 ? ` (${ordersToCheckOut.length})` : ""}
             </Button>
@@ -372,6 +411,7 @@ export function CheckoutPage() {
         }
       />
       {orderPicker}
+      <PhoneConnectDialog open={connectingPhone} onClose={() => setConnectingPhone(false)} />
       {receiptPrinter.drawerError && <p className="field-error">{receiptPrinter.drawerError}</p>}
 
       {(isLoading || !openSales) && <p>Wird geladen...</p>}
