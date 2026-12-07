@@ -4901,6 +4901,7 @@ dependencies = [
  "if-addrs",
  "reqwest",
  "rust_xlsxwriter",
+ "rustls",
  "serde",
  "serde_json",
  "sqlx",

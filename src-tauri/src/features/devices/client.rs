@@ -26,6 +26,11 @@ const EVENTS_TIMEOUT: Duration = Duration::from_secs(40);
 const RETRY_DELAY: Duration = Duration::from_secs(3);
 
 fn http_client() -> reqwest::Client {
+    // reqwest refuses to build a client without a crypto provider (see
+    // Cargo.toml), even for plain http; the updater installs the same one.
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    }
     reqwest::Client::builder().connect_timeout(CONNECT_TIMEOUT).build().unwrap_or_default()
 }
 
@@ -286,5 +291,19 @@ impl RemoteLink {
         if let Some(task) = self.poller.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
             task.abort();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A connected computer connects at startup, before the updater has
+    /// installed the crypto provider: building the client must not fail then.
+    #[test]
+    fn the_client_builds_before_the_updater_ran() {
+        assert!(rustls::crypto::CryptoProvider::get_default().is_none());
+        let _ = http_client();
+        assert!(rustls::crypto::CryptoProvider::get_default().is_some());
     }
 }
