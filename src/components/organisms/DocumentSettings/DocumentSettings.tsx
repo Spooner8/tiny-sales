@@ -1,31 +1,16 @@
-import { Select } from "../../atoms/Select";
-import { FormField } from "../../molecules/FormField";
+import { ReceiptPrinterSettings } from "../ReceiptPrinterSettings";
 import { DocumentSettingsForm } from "./DocumentSettingsForm";
 import { useCompanyProfileQuery, useSaveCompanyProfile } from "../../../hooks/useCompanyProfile";
-import { useDbPathQuery, useReceiptPaperSizeQuery, useSetReceiptPaperSize } from "../../../hooks/useSettings";
-import { RECEIPT_PAPER_SIZES } from "../../../types/settings";
-import type { ReceiptPaperSize } from "../../../types/settings";
+import { useDbPathQuery } from "../../../hooks/useSettings";
 
 export function DocumentSettings() {
   const { data: dbPath } = useDbPathQuery();
-  const { data: paperSize } = useReceiptPaperSizeQuery();
-  const setPaperSize = useSetReceiptPaperSize();
   const { data: profile, error } = useCompanyProfileQuery();
   const save = useSaveCompanyProfile();
 
   return (
     <>
-      <div className="settings-section">
-        <h2>Druck</h2>
-        <FormField label="Papiergrösse der Quittung" htmlFor="receipt-paper-size">
-          <Select
-            id="receipt-paper-size"
-            value={paperSize ?? "A4"}
-            onValueChange={(value) => setPaperSize.mutate(value as ReceiptPaperSize)}
-            options={RECEIPT_PAPER_SIZES.map((size) => ({ value: size, label: size }))}
-          />
-        </FormField>
-      </div>
+      <ReceiptPrinterSettings />
 
       <div className="settings-section">
         <h2>Texte, MWST und Zahlungen</h2>
