@@ -12,6 +12,11 @@ const COMMANDS: Record<ExcelKind, { export: string; preview: string; apply: stri
     preview: "preview_customer_import",
     apply: "apply_customer_import",
   },
+  optionGroups: {
+    export: "export_option_groups",
+    preview: "preview_option_group_import",
+    apply: "apply_option_group_import",
+  },
 };
 
 export const excelApi = {

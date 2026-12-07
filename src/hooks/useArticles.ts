@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { articleApi } from "../lib/api/article";
-import type { NewArticle, UpdateArticle } from "../types/article";
+import type { NewArticle, NewArticleVariants, UpdateArticle } from "../types/article";
 
 const ARTICLES_KEY = ["articles"] as const;
 
@@ -21,6 +21,14 @@ export function useUpdateArticle() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: UpdateArticle) => articleApi.update(input),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ARTICLES_KEY }),
+  });
+}
+
+export function useCreateArticleVariants() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: NewArticleVariants) => articleApi.createVariants(input),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ARTICLES_KEY }),
   });
 }

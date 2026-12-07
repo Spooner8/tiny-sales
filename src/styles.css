@@ -471,6 +471,88 @@
   width: 90px;
 }
 
+/* Other variants of the article, in the article form. */
+.variant-siblings {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 14px;
+}
+
+/* Option groups and generated rows in the "Varianten erstellen" window. */
+.variant-traits {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.variant-trait {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  background: var(--muted);
+  border-radius: var(--radius-md);
+}
+
+.variant-trait-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.variant-trait-values {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: 14px;
+}
+
+.variant-trait-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.variant-rows {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.variant-rows th {
+  padding: 0 6px 4px;
+  text-align: left;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+
+.variant-rows td {
+  padding: 3px 6px;
+  vertical-align: middle;
+}
+
+.variant-rows tbody tr:nth-child(odd) {
+  background: var(--muted);
+}
+
+/* "12 Artikel" next to a value that is in use. */
+.option-value-usage {
+  min-width: 70px;
+  text-align: right;
+}
+
+.variant-rows-number {
+  width: 90px;
+}
+
+.variant-row-excluded td {
+  color: var(--muted-foreground);
+  text-decoration: line-through;
+}
+
 .finishing-total-preview {
   margin: 0;
   font-size: 14px;

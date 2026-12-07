@@ -13,6 +13,7 @@ import type { ReactNode } from "react";
 
 import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
+import { matchesText } from "../../../lib/search";
 import { ColumnFilterPopover } from "./ColumnFilterPopover";
 
 export interface FilterableTableProps<TData> {
@@ -33,6 +34,10 @@ export interface FilterableTableProps<TData> {
 const anyOfSelected: FilterFn<unknown> = (row, columnId, selected: string[]) =>
   row.getUniqueValues<unknown>(columnId).some((value) => selected.includes(String(value ?? "")));
 anyOfSelected.autoRemove = (value: string[] | undefined) => !value || value.length === 0;
+
+/** The default search: plain text, with "*" as a wildcard (see matchesText). */
+const textSearch: FilterFn<unknown> = (row, columnId, query: string) =>
+  matchesText(String(row.getValue(columnId) ?? ""), query);
 
 /**
  * Table with a free-text search over the columns marked `meta.searchable`
@@ -57,7 +62,7 @@ export function FilterableTable<TData>({
     state: { globalFilter, columnFilters },
     onGlobalFilterChange: setGlobalFilter,
     onColumnFiltersChange: setColumnFilters,
-    globalFilterFn: searchFn ?? "includesString",
+    globalFilterFn: searchFn ?? (textSearch as FilterFn<TData>),
     getColumnCanGlobalFilter: (column) => column.columnDef.meta?.searchable === true,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
