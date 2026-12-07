@@ -60,6 +60,8 @@ pub fn run() {
             });
 
             app.manage(state);
+            let cfg = config::load_config(app.handle()).unwrap_or_default();
+            features::devices::init(app.handle(), &cfg);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -147,6 +149,17 @@ pub fn run() {
             features::invoice::commands::store_invoice_reminder_pdf,
             features::invoice::commands::open_invoice_reminder_pdf,
             features::invoice::commands::save_invoice_reminder_pdf,
+            features::devices::commands::get_sharing_status,
+            features::devices::commands::start_sharing,
+            features::devices::commands::stop_sharing,
+            features::devices::commands::disconnect_device,
+            features::devices::commands::new_computer_code,
+            features::devices::commands::renew_phone_code,
+            features::devices::commands::announce_change,
+            features::devices::commands::get_remote_status,
+            features::devices::commands::connect_to_main,
+            features::devices::commands::disconnect_from_main,
+            features::devices::commands::remote_invoke,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

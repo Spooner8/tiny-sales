@@ -24,4 +24,7 @@ export interface OpenSale {
   items: OpenSaleItem[];
 }
 
-export type SaveOpenSale = Omit<OpenSale, "createdAt" | "updatedAt">;
+export type SaveOpenSale = Omit<OpenSale, "createdAt" | "updatedAt"> & {
+  /** Opened here and not stored yet; otherwise only stored while it still exists. */
+  isNew: boolean;
+};

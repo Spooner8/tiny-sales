@@ -4,7 +4,7 @@ use sqlx::{FromRow, Sqlite, SqlitePool, Transaction};
 
 use crate::error::AppError;
 
-use super::model::{LineDiscountDraft, OpenSale, OpenSaleItem, SaleDiscountDraft, SaveOpenSale};
+use super::model::{LineDiscountDraft, OpenSale, OpenSaleItem, SaleDiscountDraft, SaveOpenSale, CLOSED_ELSEWHERE};
 
 #[derive(FromRow)]
 struct OpenSaleRow {
@@ -74,13 +74,25 @@ impl OpenSaleRepository {
             .collect())
     }
 
-    /// Inserts the open sale or replaces its stored state and items.
+    /// Quantity per article held by all open sales.
+    pub async fn reserved_quantities(pool: &SqlitePool) -> Result<HashMap<i64, i64>, AppError> {
+        let rows = sqlx::query_as::<_, (i64, i64)>(
+            "SELECT article_id, SUM(quantity) FROM open_sale_item GROUP BY article_id",
+        )
+        .fetch_all(pool)
+        .await?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Inserts a new open sale, or replaces the stored state and items of
+    /// one that is still stored; one completed or cancelled meanwhile is not
+    /// brought back.
     pub async fn save(pool: &SqlitePool, input: &SaveOpenSale) -> Result<(), AppError> {
         let mut tx = pool.begin().await?;
 
-        sqlx::query(
+        let sql = if input.is_new {
             "INSERT INTO open_sale (id, number, label, discount_kind, discount_input, discount_cumulative, pickup_number)
-             VALUES (?, ?, ?, ?, ?, ?, ?)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
              ON CONFLICT(id) DO UPDATE SET
                 number = excluded.number,
                 label = excluded.label,
@@ -88,17 +100,26 @@ impl OpenSaleRepository {
                 discount_input = excluded.discount_input,
                 discount_cumulative = excluded.discount_cumulative,
                 pickup_number = excluded.pickup_number,
-                updated_at = CURRENT_TIMESTAMP",
-        )
-        .bind(&input.id)
-        .bind(input.number)
-        .bind(&input.label)
-        .bind(&input.discount.kind)
-        .bind(&input.discount.input)
-        .bind(input.discount.cumulative)
-        .bind(&input.pickup_number)
-        .execute(&mut *tx)
-        .await?;
+                updated_at = CURRENT_TIMESTAMP"
+        } else {
+            "UPDATE open_sale SET number = ?2, label = ?3, discount_kind = ?4, discount_input = ?5,
+                discount_cumulative = ?6, pickup_number = ?7, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?1"
+        };
+        let stored = sqlx::query(sql)
+            .bind(&input.id)
+            .bind(input.number)
+            .bind(&input.label)
+            .bind(&input.discount.kind)
+            .bind(&input.discount.input)
+            .bind(input.discount.cumulative)
+            .bind(&input.pickup_number)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if stored == 0 {
+            return Err(AppError::Conflict(CLOSED_ELSEWHERE.into()));
+        }
 
         sqlx::query("DELETE FROM open_sale_item WHERE open_sale_id = ?")
             .bind(&input.id)
@@ -126,23 +147,25 @@ impl OpenSaleRepository {
 
     pub async fn delete(pool: &SqlitePool, id: &str) -> Result<(), AppError> {
         let mut tx = pool.begin().await?;
+        // Gone already (cancelled at another till as well): nothing to do.
         Self::delete_in(&mut tx, id).await?;
         tx.commit().await?;
         Ok(())
     }
 
     /// Deletes the open sale inside a running transaction, e.g. together with
-    /// completing it. A missing open sale is not an error.
-    pub async fn delete_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<(), AppError> {
+    /// completing it; false if it was gone already.
+    pub async fn delete_in(tx: &mut Transaction<'_, Sqlite>, id: &str) -> Result<bool, AppError> {
         sqlx::query("DELETE FROM open_sale_item WHERE open_sale_id = ?")
             .bind(id)
             .execute(&mut **tx)
             .await?;
-        sqlx::query("DELETE FROM open_sale WHERE id = ?")
+        let deleted = sqlx::query("DELETE FROM open_sale WHERE id = ?")
             .bind(id)
             .execute(&mut **tx)
-            .await?;
-        Ok(())
+            .await?
+            .rows_affected();
+        Ok(deleted > 0)
     }
 }
 
@@ -184,6 +207,7 @@ mod tests {
 
     fn open_sale(id: &str, article_id: i64, quantity: i64) -> SaveOpenSale {
         SaveOpenSale {
+            is_new: true,
             id: id.into(),
             number: 1,
             label: Some("Customer".into()),
@@ -232,6 +256,38 @@ mod tests {
 
             assert!(OpenSaleRepository::list(&pool).await.unwrap().is_empty());
             assert_eq!(stock(&pool, article_id).await, 3);
+        });
+    }
+
+    fn complete(open_sale_id: &str, article_id: i64) -> NewSale {
+        NewSale {
+            items: vec![NewSaleItem { article_id, quantity: 1, discount: None }],
+            payment_method: PaymentMethod::Cash,
+            cash_given_cents: Some(1000),
+            pickup_number: None,
+            discount: None,
+            open_sale_id: Some(open_sale_id.into()),
+        }
+    }
+
+    #[test]
+    fn an_open_sale_is_completed_once_and_not_brought_back() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let (pool, article_id) = pool_with_article(5).await;
+            OpenSaleRepository::save(&pool, &open_sale("a", article_id, 1)).await.unwrap();
+
+            SaleService::create(&pool, complete("a", article_id)).await.unwrap();
+            // The second till pressing too: refused, nothing booked twice.
+            let err = SaleService::create(&pool, complete("a", article_id)).await.unwrap_err();
+            assert_eq!(err.to_string(), CLOSED_ELSEWHERE);
+            let sales: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sale").fetch_one(&pool).await.unwrap();
+            assert_eq!(sales, 1);
+            assert_eq!(stock(&pool, article_id).await, 4);
+
+            // A till that hasn't heard yet saves its old tab: it stays gone.
+            let late = SaveOpenSale { is_new: false, ..open_sale("a", article_id, 2) };
+            assert_eq!(OpenSaleRepository::save(&pool, &late).await.unwrap_err().to_string(), CLOSED_ELSEWHERE);
+            assert!(OpenSaleRepository::list(&pool).await.unwrap().is_empty());
         });
     }
 

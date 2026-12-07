@@ -1,6 +1,7 @@
 import { createRootRoute, createRoute, createRouter, Outlet } from "@tanstack/react-router";
 
 import { AppShell } from "./components/templates/AppShell";
+import { useDeviceEvents, useRemoteStatus } from "./hooks/useDevices";
 import { useDatabaseErrorQuery } from "./hooks/useSettings";
 import { ArticlePage } from "./pages/ArticlePage";
 import { CheckoutPage } from "./pages/CheckoutPage";
@@ -11,6 +12,7 @@ import { InvoiceReminderPage } from "./pages/InvoiceReminderPage";
 import { InvoicesPage } from "./pages/InvoicesPage";
 import { LabelsPage } from "./pages/LabelsPage";
 import { LabelTemplatesPage } from "./pages/LabelTemplatesPage";
+import { MainTillErrorPage } from "./pages/MainTillErrorPage";
 import { OrderCheckoutPage } from "./pages/OrderCheckoutPage";
 import { OrderPage } from "./pages/OrderPage";
 import { OptionGroupsPage } from "./pages/OptionGroupsPage";
@@ -26,7 +28,27 @@ import { StatisticsPage } from "./pages/StatisticsPage";
  * the error page is shown, until an update or another database fixes it.
  */
 function RootLayout() {
-  const { data: databaseError, isPending } = useDatabaseErrorQuery();
+  const remote = useRemoteStatus();
+  const { data: databaseError, isPending, error } = useDatabaseErrorQuery();
+  // Also while an error page is shown: news of the main till ends it.
+  useDeviceEvents();
+  // Connected to a main till: its data, so its availability, counts.
+  if (remote.connected) {
+    const problem = remote.revoked
+      ? (remote.error ?? "Die Hauptkasse hat die Verbindung getrennt.")
+      : error
+        ? error.message
+        : databaseError
+          ? `Die Hauptkasse kann ihre Datenbank nicht öffnen: ${databaseError}`
+          : null;
+    if (problem) {
+      return (
+        <div className="app-frame">
+          <MainTillErrorPage error={problem} />
+        </div>
+      );
+    }
+  }
   if (isPending) return null;
   if (databaseError) {
     return (

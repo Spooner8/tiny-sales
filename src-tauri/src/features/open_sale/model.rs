@@ -42,10 +42,19 @@ pub struct OpenSale {
     pub items: Vec<OpenSaleItem>,
 }
 
+/// Why an open sale can't be saved or completed: another till completed or
+/// cancelled it. The frontend recognises it by this text (lib/openSales.ts).
+pub const CLOSED_ELSEWHERE: &str = "Dieser Verkauf wurde an einer anderen Kasse abgeschlossen oder abgebrochen";
+
 /// Full snapshot of an open sale; saving replaces the stored state.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SaveOpenSale {
+    /// Opened just now: stored for the first time. Otherwise it must still
+    /// be stored, so a till that hasn't heard yet that another one completed
+    /// the sale can't bring it back.
+    #[serde(default)]
+    pub is_new: bool,
     pub id: String,
     pub number: i64,
     pub label: Option<String>,
