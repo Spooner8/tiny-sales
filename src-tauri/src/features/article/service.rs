@@ -8,7 +8,8 @@ use crate::features::product_subgroup::repository::ProductSubgroupRepository;
 use crate::features::product_group::repository::ProductGroupRepository;
 
 use super::model::{
-    variant_name, Article, ArticleOption, NewArticle, NewArticleComponentLink, NewArticleVariants, UpdateArticle,
+    variant_name, Article, ArticleOption, NewArticle, NewArticleComponentLink, NewArticleVariants,
+    ProductOptionGroup, ProductRestructure, UpdateArticle,
 };
 use super::repository::ArticleRepository;
 
@@ -63,30 +64,93 @@ impl ArticleService {
                 )));
             }
         }
-        if input.option_value_ids.is_empty() {
-            return ArticleRepository::update(pool, &input, None).await;
-        }
-
-        let options = resolve_options(pool, &input.option_value_ids).await?;
-        let base_name = input.name.trim().to_string();
         let current = ArticleRepository::find_by_id(pool, input.id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("Artikel {} nicht gefunden", input.id)))?;
+        // The base article defines the product: what can be ordered and
+        // which variants are taken off. It stays without options.
+        let is_base = current.variant_group_id.is_some() && current.options.is_empty();
+        if is_base && input.leave_variant_group {
+            return Err(AppError::Validation(format!(
+                "«{}» ist der Basisartikel des Produkts und kann nicht herausgelöst werden",
+                current.name
+            )));
+        }
+        if is_base && !input.option_value_ids.is_empty() {
+            return Err(AppError::Validation(
+                "Der Basisartikel bleibt ohne Optionen: neue Varianten unter «Varianten» anlegen".into(),
+            ));
+        }
+        if !is_base && !input.variant_states.is_empty() {
+            return Err(AppError::Validation("Varianten werden im Basisartikel gestrichen".into()));
+        }
+        // A stand-alone article only gets options by creating variants.
+        if input.leave_variant_group || (input.option_value_ids.is_empty() && current.variant_group_id.is_none()) {
+            input.option_value_ids.clear();
+            return ArticleRepository::update(pool, &input, None, &ProductRestructure::default()).await;
+        }
+
+        // A variant without options is the product's base article.
+        let mut options = resolve_options(pool, &input.option_value_ids).await?;
+        let mut restructure = ProductRestructure::default();
+        let base_name = input.name.trim().to_string();
         if let Some(group_id) = current.variant_group_id {
             let others = ArticleRepository::list_variant_group(pool, group_id).await?;
             let key = option_values_key(&options);
             if let Some(twin) = others.iter().find(|a| a.id != input.id && option_values_key(&a.options) == key) {
-                return Err(AppError::Validation(format!(
-                    "Die Variante {} ({}) hat bereits dieselben Optionen",
-                    twin.name, twin.code
-                )));
+                return Err(AppError::Validation(twin_message(twin)));
+            }
+            // All variants of a product have the same option groups, in the
+            // order the base article sets; a variant only changes its values.
+            let mut structure = product_structure(others.iter().filter(|a| a.id != input.id));
+            if !options.is_empty() && !structure.is_empty() {
+                let mut expected: Vec<i64> = structure.iter().map(|(id, _)| *id).collect();
+                let mut given: Vec<i64> = options.iter().map(|o| o.option_group_id).collect();
+                expected.sort_unstable();
+                given.sort_unstable();
+                if expected != given {
+                    return Err(AppError::Validation(format!(
+                        "Alle Varianten von «{}» haben die Variantengruppen {}",
+                        current.variant_base_name.as_deref().unwrap_or(&base_name),
+                        structure.iter().map(|(_, name)| name.as_str()).collect::<Vec<_>>().join(", ")
+                    )));
+                }
+                options.sort_by_key(|o| structure.iter().position(|(id, _)| *id == o.option_group_id));
+                input.option_value_ids = options.iter().map(|o| o.option_value_id).collect();
+            }
+            if options.is_empty() {
+                // A placeholder for what is ordered; it never has stock.
+                input.stock = 0;
+                if !input.product_option_groups.is_empty() {
+                    restructure = plan_restructure(pool, &structure, &input.product_option_groups).await?;
+                    let by_id = ArticleRepository::option_values_by_id(pool, &restructure.new_option_value_ids).await?;
+                    for id in &restructure.new_option_value_ids {
+                        let option = &by_id[id];
+                        structure.push((option.option_group_id, option.option_group_name.clone()));
+                        // Orderable, the base article stays so in the new group.
+                        if input.base_orderable {
+                            input.base_offered_value_ids.push(*id);
+                        }
+                    }
+                }
+                validate_base_offer(pool, &structure, input.base_orderable, &input.base_offered_value_ids).await?;
+                for state in &input.variant_states {
+                    if !others.iter().any(|a| a.id == state.article_id && a.id != input.id && !a.options.is_empty()) {
+                        return Err(AppError::Validation(format!(
+                            "Artikel {} ist keine Variante dieses Produkts",
+                            state.article_id
+                        )));
+                    }
+                }
             }
         }
         input.name = variant_name(&base_name, &options);
-        ArticleRepository::update(pool, &input, Some(&base_name)).await
+        ArticleRepository::update(pool, &input, Some(&base_name), &restructure).await
     }
 
-    /// Creates further variants of an article; returns the new articles.
+    /// Creates further variants of an article; returns the new articles. A
+    /// source without options is (or becomes) the product's base article,
+    /// and a variant without options is a new base article.
     pub async fn create_variants(pool: &SqlitePool, input: NewArticleVariants) -> Result<Vec<Article>, AppError> {
         let source = ArticleRepository::find_by_id(pool, input.source_article_id)
             .await?
@@ -95,51 +159,74 @@ impl ArticleService {
         if base_name.is_empty() {
             return Err(AppError::Validation("Name darf nicht leer sein".into()));
         }
-        if input.source_option_value_ids.is_empty() {
-            return Err(AppError::Validation(
-                "Varianten brauchen mindestens eine Variantengruppe, z.B. Farbe".into(),
-            ));
-        }
         let source_options = resolve_options(pool, &input.source_option_value_ids).await?;
         if input.variants.is_empty() {
             return Err(AppError::Validation("Keine Varianten zum Anlegen".into()));
         }
+        let siblings = match source.variant_group_id {
+            Some(group_id) => ArticleRepository::list_variant_group(pool, group_id)
+                .await?
+                .into_iter()
+                .filter(|a| a.id != source.id)
+                .collect(),
+            None => Vec::new(),
+        };
 
-        // Every variant of the group, the new ones included, needs its own
-        // combination of values, otherwise their names would be the same.
-        let mut taken: HashSet<String> = HashSet::new();
-        if let Some(group_id) = source.variant_group_id {
-            for sibling in ArticleRepository::list_variant_group(pool, group_id).await? {
-                if sibling.id != source.id {
-                    taken.insert(option_values_key(&sibling.options));
-                }
-            }
+        // All variants of a product have the same option groups in the same
+        // order: the source's, another variant's or else the first new one's.
+        let mut resolved = Vec::with_capacity(input.variants.len());
+        for variant in &input.variants {
+            resolved.push(resolve_options(pool, &variant.option_value_ids).await?);
         }
+        let structure: Vec<ArticleOption> = Some(&source_options)
+            .filter(|options| !options.is_empty())
+            .or_else(|| structure_variant(siblings.iter()).map(|a| &a.options))
+            .or_else(|| resolved.iter().find(|options| !options.is_empty()))
+            .cloned()
+            .ok_or_else(|| {
+                AppError::Validation("Varianten brauchen mindestens eine Variantengruppe, z.B. Farbe".into())
+            })?;
+        let order: Vec<i64> = structure.iter().map(|o| o.option_value_id).collect();
+
+        // Every article of the product, the new ones included, needs its own
+        // combination of values, otherwise their names would be the same;
+        // so there is one base article at most.
+        let mut taken: HashSet<String> = siblings.iter().map(|a| option_values_key(&a.options)).collect();
         if !taken.insert(option_values_key(&source_options)) {
-            return Err(AppError::Validation(format!(
-                "Eine andere Variante hat bereits die Optionen {}",
-                source_options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>().join(" / ")
-            )));
+            return Err(AppError::Validation(match source_options.is_empty() {
+                true => "Das Produkt hat bereits einen Basisartikel ohne Optionen".into(),
+                false => format!(
+                    "Eine andere Variante hat bereits die Optionen {}",
+                    source_options.iter().map(|o| o.value.as_str()).collect::<Vec<_>>().join(" / ")
+                ),
+            }));
         }
 
         let mut codes: HashSet<String> = ArticleRepository::list(pool).await?.into_iter().map(|a| a.code).collect();
         let mut variants = Vec::with_capacity(input.variants.len());
-        for variant in input.variants {
-            if variant.option_value_ids.len() != source_options.len() {
-                return Err(AppError::Validation("Jede Variante braucht einen Wert pro Variantengruppe".into()));
-            }
-            let options = resolve_options(pool, &variant.option_value_ids).await?;
-            for (option, source_option) in options.iter().zip(&source_options) {
-                if option.option_group_id != source_option.option_group_id {
-                    return Err(AppError::Validation(format!(
-                        "Wert «{}» gehört nicht zur Variantengruppe «{}»",
-                        option.value, source_option.option_group_name
-                    )));
+        for (variant, options) in input.variants.into_iter().zip(resolved) {
+            for options in [&source_options, &options] {
+                if options.is_empty() {
+                    continue;
+                }
+                if options.len() != structure.len() {
+                    return Err(AppError::Validation("Jede Variante braucht einen Wert pro Variantengruppe".into()));
+                }
+                for (option, expected) in options.iter().zip(&structure) {
+                    if option.option_group_id != expected.option_group_id {
+                        return Err(AppError::Validation(format!(
+                            "Wert «{}» gehört nicht zur Variantengruppe «{}»",
+                            option.value, expected.option_group_name
+                        )));
+                    }
                 }
             }
             let name = variant_name(base_name, &options);
             if !taken.insert(option_values_key(&options)) {
-                return Err(AppError::Validation(format!("Die Variante «{name}» gibt es bereits")));
+                return Err(AppError::Validation(match options.is_empty() {
+                    true => "Das Produkt hat bereits einen Basisartikel ohne Optionen".into(),
+                    false => format!("Die Variante «{name}» gibt es bereits"),
+                }));
             }
             if variant.price_cents < 0 {
                 return Err(AppError::Validation(format!("Preis von «{name}» darf nicht negativ sein")));
@@ -147,6 +234,8 @@ impl ArticleService {
             if variant.stock < 0 {
                 return Err(AppError::Validation(format!("Bestand von «{name}» darf nicht negativ sein")));
             }
+            // A new base article never has stock.
+            let stock = if options.is_empty() { 0 } else { variant.stock };
             let code = loop {
                 let candidate = random_code();
                 if codes.insert(candidate.clone()) {
@@ -164,7 +253,7 @@ impl ArticleService {
                 description: source.description.clone(),
                 is_finishing: source.is_finishing,
                 price_cents: variant.price_cents,
-                stock: variant.stock,
+                stock,
                 discontinued: false,
                 discount_percent: source.discount_percent,
                 // Copied as stored by the repository.
@@ -173,14 +262,72 @@ impl ArticleService {
             variants.push((code, article, variant.option_value_ids));
         }
 
-        let (group_id, ids) =
-            ArticleRepository::create_variants(pool, &source, base_name, &input.source_option_value_ids, &variants)
-                .await?;
+        let (group_id, ids) = ArticleRepository::create_variants(
+            pool,
+            &source,
+            base_name,
+            &input.source_option_value_ids,
+            &variants,
+            &order,
+        )
+        .await?;
         Ok(ArticleRepository::list_variant_group(pool, group_id)
             .await?
             .into_iter()
             .filter(|a| ids.contains(&a.id))
             .collect())
+    }
+
+    /// What is stored with an order line of the article: for a product's
+    /// base article the values picked from those offered, one per option
+    /// group of the product, as text ("Grün / M"); for any other none.
+    pub async fn ordered_options(
+        pool: &SqlitePool,
+        article: &Article,
+        option_value_ids: &[i64],
+    ) -> Result<Option<String>, AppError> {
+        let Some(group_id) = article.variant_group_id.filter(|_| article.options.is_empty()) else {
+            if !option_value_ids.is_empty() {
+                return Err(AppError::Validation(format!("«{}» hat bereits feste Optionen", article.name)));
+            }
+            return Ok(None);
+        };
+        if !article.base_orderable {
+            return Err(AppError::Validation(format!(
+                "«{}» ist ein Basisartikel und nicht bestellbar: eine Variante wählen",
+                article.name
+            )));
+        }
+        let members = ArticleRepository::list_variant_group(pool, group_id).await?;
+        let structure = product_structure(members.iter());
+        // Ordered, it is always one of the product's combinations.
+        if structure.is_empty() {
+            return Err(AppError::Validation(format!(
+                "«{}» hat noch keine Varianten und kann nicht bestellt werden",
+                article.name
+            )));
+        }
+        let picked = resolve_options(pool, option_value_ids).await?;
+        let mut values = Vec::with_capacity(structure.len());
+        for (option_group_id, option_group_name) in &structure {
+            let option = picked.iter().find(|o| o.option_group_id == *option_group_id).ok_or_else(|| {
+                AppError::Validation(format!("Für «{}» bei «{option_group_name}» einen Wert wählen", article.name))
+            })?;
+            if !article.base_offered_options.iter().any(|o| o.option_value_id == option.option_value_id) {
+                return Err(AppError::Validation(format!(
+                    "«{}» wird für «{}» nicht angeboten",
+                    option.value, article.name
+                )));
+            }
+            values.push(option.value.trim());
+        }
+        if let Some(extra) = picked.iter().find(|o| !structure.iter().any(|(id, _)| *id == o.option_group_id)) {
+            return Err(AppError::Validation(format!(
+                "«{}» hat keine Variantengruppe «{}»",
+                article.name, extra.option_group_name
+            )));
+        }
+        Ok((!values.is_empty()).then(|| values.join(" / ")))
     }
 
     pub async fn deactivate(pool: &SqlitePool, id: i64) -> Result<(), AppError> {
@@ -287,6 +434,118 @@ async fn resolve_options(pool: &SqlitePool, option_value_ids: &[i64]) -> Result<
     Ok(options)
 }
 
+/// The first variant with the option groups most of the product's variants
+/// have: one that doesn't fit (a mistake) doesn't define the product.
+fn structure_variant<'a>(members: impl Iterator<Item = &'a Article>) -> Option<&'a Article> {
+    let variants: Vec<&Article> = members.filter(|a| !a.options.is_empty()).collect();
+    let signature = |article: &Article| {
+        let mut ids: Vec<i64> = article.options.iter().map(|o| o.option_group_id).collect();
+        ids.sort_unstable();
+        ids
+    };
+    let count = |article: &Article| variants.iter().filter(|other| signature(other) == signature(article)).count();
+    let most = variants.iter().map(|a| count(a)).max()?;
+    variants.iter().copied().find(|a| count(a) == most)
+}
+
+/// A product's option groups (id and name) in its order, from its variants.
+fn product_structure<'a>(members: impl Iterator<Item = &'a Article>) -> Vec<(i64, String)> {
+    structure_variant(members)
+        .map(|a| a.options.iter().map(|o| (o.option_group_id, o.option_group_name.clone())).collect())
+        .unwrap_or_default()
+}
+
+/// Checks the option groups a base article gives its product: all it has,
+/// each once, and new ones with a value of their own (of an active group).
+async fn plan_restructure(
+    pool: &SqlitePool,
+    structure: &[(i64, String)],
+    groups: &[ProductOptionGroup],
+) -> Result<ProductRestructure, AppError> {
+    if structure.is_empty() {
+        return Err(AppError::Validation(
+            "Das Produkt hat noch keine Varianten: diese zuerst unter «Varianten» anlegen".into(),
+        ));
+    }
+    let value_ids: Vec<i64> = groups.iter().filter_map(|g| g.value_id).collect();
+    let values = ArticleRepository::option_values_by_id(pool, &value_ids).await?;
+    let mut restructure = ProductRestructure::default();
+    for group in groups {
+        if restructure.group_order.contains(&group.option_group_id) {
+            return Err(AppError::Validation("Eine Variantengruppe kommt mehrfach vor".into()));
+        }
+        restructure.group_order.push(group.option_group_id);
+        if structure.iter().any(|(id, _)| *id == group.option_group_id) {
+            continue;
+        }
+        let value = group
+            .value_id
+            .and_then(|id| values.get(&id))
+            .filter(|v| v.option_group_id == group.option_group_id)
+            .ok_or_else(|| {
+                AppError::Validation("Bei einer neuen Variantengruppe den Wert für die bestehenden Varianten wählen".into())
+            })?;
+        let active: bool = sqlx::query_scalar("SELECT active FROM option_group WHERE id = ?")
+            .bind(group.option_group_id)
+            .fetch_one(pool)
+            .await?;
+        if !active {
+            return Err(AppError::Validation(format!(
+                "Variantengruppe «{}» ist deaktiviert",
+                value.option_group_name
+            )));
+        }
+        restructure.new_option_value_ids.push(value.option_value_id);
+    }
+    if let Some((_, name)) = structure.iter().find(|(id, _)| !restructure.group_order.contains(id)) {
+        return Err(AppError::Validation(format!(
+            "Variantengruppe «{name}» kann nicht entfernt werden: alle Varianten haben einen Wert davon"
+        )));
+    }
+    Ok(restructure)
+}
+
+/// The base article can only be offered in values of the product's option
+/// groups; orderable, it needs at least one in each of them.
+async fn validate_base_offer(
+    pool: &SqlitePool,
+    structure: &[(i64, String)],
+    orderable: bool,
+    offered_value_ids: &[i64],
+) -> Result<(), AppError> {
+    let by_id = ArticleRepository::option_values_by_id(pool, offered_value_ids).await?;
+    for id in offered_value_ids {
+        let option = by_id
+            .get(id)
+            .ok_or_else(|| AppError::Validation(format!("Wert {id} einer Variantengruppe existiert nicht")))?;
+        if !structure.iter().any(|(group_id, _)| *group_id == option.option_group_id) {
+            return Err(AppError::Validation(format!(
+                "«{}» gehört zu keiner Variantengruppe des Produkts",
+                option.value
+            )));
+        }
+    }
+    if orderable {
+        for (group_id, group_name) in structure {
+            if !by_id.values().any(|o| o.option_group_id == *group_id) {
+                return Err(AppError::Validation(format!(
+                    "Bestellbar: bei «{group_name}» mindestens einen Wert anbieten"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Why an article can't have the options another article of its product has.
+fn twin_message(twin: &Article) -> String {
+    if twin.options.is_empty() {
+        format!("{} ({}) ist bereits der Basisartikel ohne Optionen", twin.name, twin.code)
+    } else {
+        format!("Die Variante {} ({}) hat bereits dieselben Optionen", twin.name, twin.code)
+    }
+}
+
 /// Identifies a variant within its group: its values, whatever their order,
 /// since the order is the same for all variants of a product.
 fn option_values_key(options: &[ArticleOption]) -> String {
@@ -321,7 +580,7 @@ mod tests {
     use sqlx::sqlite::SqlitePoolOptions;
 
     use super::*;
-    use crate::features::article::model::NewArticleVariant;
+    use crate::features::article::model::{NewArticleVariant, VariantState};
     use crate::features::option_group::model::{OptionValueInput, UpdateOptionGroup};
     use crate::features::option_group::service::OptionGroupService;
 
@@ -380,6 +639,11 @@ mod tests {
             discount_percent: article.discount_percent,
             component_links: Vec::new(),
             option_value_ids,
+            leave_variant_group: false,
+            base_orderable: false,
+            base_offered_value_ids: Vec::new(),
+            variant_states: Vec::new(),
+            product_option_groups: Vec::new(),
         }
     }
 
@@ -468,32 +732,77 @@ mod tests {
     }
 
     #[test]
-    fn the_order_of_the_options_applies_to_all_variants() {
+    fn a_variant_keeps_the_option_groups_of_its_product() {
         with_pool(async |pool| {
             let created = shirt_in_three_colours(pool).await;
             let blue = created.iter().find(|a| a.name == "Shirt - Blau / M").unwrap();
-
-            let reordered = ArticleService::update(pool, update_of(blue, "Shirt", vec![M, BLAU])).await.unwrap();
-            assert_eq!(reordered.name, "Shirt - M / Blau");
-            let names = names(pool).await;
-            assert!(names.contains(&"Shirt - M / Rot".to_string()), "{names:?}");
-            assert!(names.contains(&"Shirt - L / Grün".to_string()), "{names:?}");
-            let source = ArticleRepository::find_by_id(pool, 1).await.unwrap().unwrap();
-            assert_eq!(source.options.iter().map(|o| o.option_value_id).collect::<Vec<_>>(), vec![M, ROT]);
-
-            // New variants follow the product's order, also when made from it.
-            let more = NewArticleVariants {
-                source_article_id: 1,
-                base_name: "Shirt".into(),
-                source_option_value_ids: vec![M, ROT],
-                variants: vec![variant(&[L, BLAU], None, 2500)],
-            };
-            assert_eq!(ArticleService::create_variants(pool, more).await.unwrap()[0].name, "Shirt - L / Blau");
+            let err = ArticleService::update(pool, update_of(blue, "Shirt", vec![BLAU])).await.unwrap_err();
+            assert!(err.to_string().contains("Farbe, Grösse"), "{err}");
+            assert!(ArticleService::update(pool, update_of(blue, "Shirt", vec![M, BLAU])).await.is_ok(), "only the order");
         });
     }
 
     #[test]
-    fn renaming_one_variant_renames_the_whole_group_and_without_options_it_leaves() {
+    fn the_base_article_sets_the_option_groups_of_all_variants() {
+        with_pool(async |pool| {
+            sqlx::raw_sql(
+                "INSERT INTO option_group (id, name) VALUES (3, 'Ärmel'), (4, 'Alt');
+                 UPDATE option_group SET active = 0 WHERE id = 4;
+                 INSERT INTO option_value (id, option_group_id, value, position) VALUES (6, 3, 'Kurz', 0), (7, 4, 'X', 0);",
+            )
+            .execute(pool)
+            .await
+            .unwrap();
+            let from_base = NewArticleVariants {
+                source_article_id: 1,
+                base_name: "Shirt".into(),
+                source_option_value_ids: Vec::new(),
+                variants: vec![variant(&[ROT, M], None, 2500), variant(&[BLAU, L], None, 2500)],
+            };
+            let created = ArticleService::create_variants(pool, from_base).await.unwrap();
+            let base = ArticleRepository::find_by_id(pool, 1).await.unwrap().unwrap();
+
+            // A variant can't become another existing one, nor the base article.
+            let red = created.iter().find(|a| a.name == "Shirt - Rot / M").unwrap();
+            let err = ArticleService::update(pool, update_of(red, "Shirt", vec![BLAU, L])).await.unwrap_err();
+            assert!(err.to_string().contains("Shirt - Blau / L"), "{err}");
+
+            // A variant only changes its values; the order stays the product's.
+            let red = ArticleService::update(pool, update_of(red, "Shirt", vec![L, GRUEN])).await.unwrap();
+            assert_eq!(red.name, "Shirt - Grün / L");
+
+            let groups = |entries: &[(i64, Option<i64>)]| UpdateArticle {
+                product_option_groups: entries
+                    .iter()
+                    .map(|(option_group_id, value_id)| ProductOptionGroup { option_group_id: *option_group_id, value_id: *value_id })
+                    .collect(),
+                ..update_of(&base, "Shirt", Vec::new())
+            };
+            assert!(ArticleService::update(pool, groups(&[(2, None)])).await.is_err(), "Farbe can't go");
+            assert!(ArticleService::update(pool, groups(&[(2, None), (1, None), (3, None)])).await.is_err(), "no value");
+            assert!(ArticleService::update(pool, groups(&[(2, None), (1, None), (4, Some(7))])).await.is_err(), "inactive");
+            assert!(ArticleService::update(pool, groups(&[(2, None), (1, None), (3, Some(ROT))])).await.is_err());
+
+            // Every variant gets the new group's value, in the new order; none is added.
+            ArticleService::update(pool, groups(&[(2, None), (1, None), (3, Some(6))])).await.unwrap();
+            let names = names(pool).await;
+            assert!(names.contains(&"Shirt - L / Grün / Kurz".to_string()), "{names:?}");
+            assert!(names.contains(&"Shirt - L / Blau / Kurz".to_string()), "{names:?}");
+            assert_eq!(names.len(), 4, "{names:?}");
+
+            // New variants follow the product's order.
+            let more = NewArticleVariants {
+                source_article_id: 1,
+                base_name: "Shirt".into(),
+                source_option_value_ids: Vec::new(),
+                variants: vec![variant(&[M, ROT, 6], None, 2500)],
+            };
+            assert_eq!(ArticleService::create_variants(pool, more).await.unwrap()[0].name, "Shirt - M / Rot / Kurz");
+        });
+    }
+
+    #[test]
+    fn renaming_one_variant_renames_the_whole_group_and_it_can_leave() {
         with_pool(async |pool| {
             let created = shirt_in_three_colours(pool).await;
             let blue = created.iter().find(|a| a.name == "Shirt - Blau / M").unwrap();
@@ -505,9 +814,113 @@ mod tests {
             assert!(names.contains(&"Polo - Grün / L".to_string()), "{names:?}");
 
             let blue = ArticleRepository::find_by_id(pool, blue.id).await.unwrap().unwrap();
-            let alone = ArticleService::update(pool, update_of(&blue, "Polo blau", Vec::new())).await.unwrap();
+            let leave = UpdateArticle { leave_variant_group: true, ..update_of(&blue, "Polo blau", vec![BLAU, M]) };
+            let alone = ArticleService::update(pool, leave).await.unwrap();
             assert_eq!(alone.name, "Polo blau");
             assert_eq!((alone.variant_group_id, alone.options.len()), (None, 0));
+        });
+    }
+
+    #[test]
+    fn the_source_stays_the_base_article_without_options() {
+        with_pool(async |pool| {
+            let from_base = NewArticleVariants {
+                source_article_id: 1,
+                base_name: "Shirt".into(),
+                source_option_value_ids: Vec::new(),
+                variants: vec![variant(&[ROT, M], None, 2500), variant(&[BLAU, M], None, 2600)],
+            };
+            let created = ArticleService::create_variants(pool, from_base).await.unwrap();
+            assert_eq!(created.len(), 2);
+            let base = ArticleRepository::find_by_id(pool, 1).await.unwrap().unwrap();
+            assert_eq!((base.name.as_str(), base.options.len()), ("Shirt", 0));
+            assert_eq!(base.stock, 0, "a base article has no stock");
+            assert_eq!(base.variant_origin_code.as_deref(), Some("K7Q2XM"));
+            assert!(created.iter().all(|a| a.variant_origin_code.as_deref() == Some("K7Q2XM")));
+
+            // More variants from the base follow the product's option groups.
+            let more = |ids: &[i64]| NewArticleVariants {
+                source_article_id: 1,
+                base_name: "Shirt".into(),
+                source_option_value_ids: Vec::new(),
+                variants: vec![variant(ids, None, 2500)],
+            };
+            assert!(ArticleService::create_variants(pool, more(&[M, GRUEN])).await.is_err(), "other order");
+            assert!(ArticleService::create_variants(pool, more(&[GRUEN])).await.is_err());
+            assert!(ArticleService::create_variants(pool, more(&[])).await.is_err(), "a second base article");
+            assert_eq!(ArticleService::create_variants(pool, more(&[GRUEN, L])).await.unwrap()[0].name, "Shirt - Grün / L");
+
+            // Renaming the base article renames the product; there is one only.
+            let renamed = UpdateArticle { stock: 5, ..update_of(&base, "Polo", Vec::new()) };
+            let renamed = ArticleService::update(pool, renamed).await.unwrap();
+            assert_eq!((renamed.name.as_str(), renamed.stock), ("Polo", 0));
+            assert_eq!(renamed.variant_group_id, base.variant_group_id);
+            assert!(names(pool).await.contains(&"Polo - Blau / M".to_string()));
+            let red = created.iter().find(|a| a.name == "Shirt - Rot / M").unwrap();
+            assert!(ArticleService::update(pool, update_of(red, "Polo", Vec::new())).await.is_err());
+
+            // Not orderable unless marked; then in values of every option group.
+            assert!(!renamed.base_orderable);
+            let offer = |orderable: bool, ids: &[i64]| UpdateArticle {
+                base_orderable: orderable,
+                base_offered_value_ids: ids.to_vec(),
+                ..update_of(&renamed, "Polo", Vec::new())
+            };
+            assert!(ArticleService::update(pool, offer(true, &[GRUEN])).await.is_err(), "no size offered");
+            let offered = ArticleService::update(pool, offer(true, &[GRUEN, L, M])).await.unwrap();
+            assert!(offered.base_orderable);
+            let values: Vec<i64> = offered.base_offered_options.iter().map(|o| o.option_value_id).collect();
+            assert_eq!(values, vec![GRUEN, M, L]);
+            assert_eq!(ArticleService::ordered_options(pool, &offered, &[L, GRUEN]).await.unwrap().as_deref(), Some("Grün / L"));
+            assert!(ArticleService::ordered_options(pool, &offered, &[ROT, L]).await.is_err());
+            let red = ArticleRepository::find_by_id(pool, red.id).await.unwrap().unwrap();
+            assert!(ArticleService::ordered_options(pool, &red, &[]).await.unwrap().is_none());
+            // Offered values may be kept while not orderable.
+            let paused = ArticleService::update(pool, offer(false, &[GRUEN])).await.unwrap();
+            assert_eq!((paused.base_orderable, paused.base_offered_options.len()), (false, 1));
+
+            // The base article stays in its product and without options.
+            let leave = UpdateArticle { leave_variant_group: true, ..update_of(&paused, "Polo", Vec::new()) };
+            assert!(ArticleService::update(pool, leave).await.is_err());
+            assert!(ArticleService::update(pool, update_of(&paused, "Polo", vec![GRUEN, M])).await.is_err());
+
+            // It takes variants off; they stay for the history.
+            let take_off = |active: bool| UpdateArticle {
+                variant_states: vec![VariantState { article_id: red.id, active }],
+                ..update_of(&paused, "Polo", Vec::new())
+            };
+            ArticleService::update(pool, take_off(false)).await.unwrap();
+            assert!(!ArticleRepository::find_by_id(pool, red.id).await.unwrap().unwrap().active);
+            ArticleService::update(pool, take_off(true)).await.unwrap();
+            assert!(ArticleRepository::find_by_id(pool, red.id).await.unwrap().unwrap().active);
+            let not_from_a_variant = UpdateArticle {
+                variant_states: vec![VariantState { article_id: paused.id, active: false }],
+                ..update_of(&red, "Polo", vec![ROT, M])
+            };
+            assert!(ArticleService::update(pool, not_from_a_variant).await.is_err());
+        });
+    }
+
+    #[test]
+    fn a_product_without_base_article_can_get_one() {
+        with_pool(async |pool| {
+            shirt_in_three_colours(pool).await;
+            let with_base = NewArticleVariants {
+                source_article_id: 1,
+                base_name: "Shirt".into(),
+                source_option_value_ids: vec![ROT, M],
+                variants: vec![variant(&[], Some("M"), 2400)],
+            };
+            let base = ArticleService::create_variants(pool, with_base).await.unwrap().remove(0);
+            assert_eq!((base.name.as_str(), base.options.len(), base.price_cents), ("Shirt", 0, 2400));
+            assert_eq!(base.variant_origin_code.as_deref(), Some(base.code.as_str()));
+            let source = ArticleRepository::find_by_id(pool, 1).await.unwrap().unwrap();
+            assert_eq!(source.name, "Shirt - Rot / M");
+            assert_eq!(source.variant_origin_code, Some(base.code.clone()));
+
+            // Renaming a variant renames the base article too.
+            ArticleService::update(pool, update_of(&source, "Polo", vec![ROT, M])).await.unwrap();
+            assert_eq!(ArticleRepository::find_by_id(pool, base.id).await.unwrap().unwrap().name, "Polo");
         });
     }
 

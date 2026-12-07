@@ -101,24 +101,27 @@ export function Cart({ lines, onChangeQuantity, onChangeDiscount, onRemove }: Ca
                   onChange={(draft) => onChangeDiscount(line.article.id, draft)}
                 />
               </td>
-              <td className="cart-quantity">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onChangeQuantity(line.article.id, line.quantity - 1)}
-                >
-                  −
-                </Button>
-                <span>{line.quantity}</span>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  onClick={() => onChangeQuantity(line.article.id, line.quantity + 1)}
-                >
-                  +
-                </Button>
+              <td>
+                {/* Flex inside the cell: a flex cell would lose its row height. */}
+                <div className="cart-quantity">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onChangeQuantity(line.article.id, line.quantity - 1)}
+                  >
+                    −
+                  </Button>
+                  <span>{line.quantity}</span>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onChangeQuantity(line.article.id, line.quantity + 1)}
+                  >
+                    +
+                  </Button>
+                </div>
               </td>
               <td>{formatChf(line.unitPriceCents * line.quantity)} CHF</td>
               <td>

@@ -11,7 +11,7 @@ use sqlx::SqlitePool;
 
 use crate::error::AppError;
 use crate::features::article::model::{
-    variant_name, Article, ArticleOption, NewArticle, UpdateArticle, VariantAssignment, VariantTarget,
+    variant_name, Article, ArticleOption, BaseOffer, NewArticle, UpdateArticle, VariantAssignment, VariantTarget,
 };
 use crate::features::article::repository::ArticleRepository;
 use crate::features::article::service::random_code;
@@ -44,10 +44,12 @@ const DISCOUNT: &str = "Aktions-Rabatt (%)";
 const ACTIVE: &str = "Aktiv";
 const DISCONTINUED: &str = "Auslaufend";
 const FINISHING: &str = "Veredelung";
+const ORDERABLE: &str = "Bestellbar (Basisartikel)";
+const ON_ORDER: &str = "Auf Bestellung (Basisartikel)";
 
 /// The fixed columns of the exported file, which an imported one must keep.
 /// The option columns follow; more of them may be added at the end.
-const FIXED: [&str; 14] = [
+const FIXED: [&str; 16] = [
     CODE,
     NAME,
     FULL_NAME,
@@ -62,6 +64,8 @@ const FIXED: [&str; 14] = [
     ACTIVE,
     DISCONTINUED,
     FINISHING,
+    ORDERABLE,
+    ON_ORDER,
 ];
 const FIRST_OPTION_COLUMN: usize = FIXED.len();
 /// Option columns of an export, even if no article needs as many.
@@ -70,16 +74,18 @@ const MIN_OPTION_COLUMNS: usize = 3;
 /// Rows prepared with dropdowns and the automatic columns, for adding articles.
 const ROWS_FOR_NEW_ARTICLES: u32 = 1000;
 
-const NOTES: [&str; 13] = [
+const NOTES: [&str; 15] = [
     "Artikel importieren und anpassen",
     "Zeile ohne Art-Nr.: ein neuer Artikel, die Nummer vergibt das Programm. Zeile mit Art-Nr.: dieser Artikel wird angepasst.",
     "Pflichtfelder (rosa): Name, Warenuntergruppe-ID und Preis. Die Warengruppe ergibt sich aus der Untergruppe.",
     "Die IDs stehen im Tabellenblatt «Warenuntergruppen». Die Spalten mit «(automatisch)» dienen nur zur Kontrolle und werden nicht importiert.",
     "Der Preis ist der Grundpreis ohne Veredelungen und ohne Aktion. Veredelungen werden hier nicht bearbeitet und bleiben unverändert.",
-    "Varianten: Die Optionen werden aus der Liste gewählt (Tabellenblatt «Optionen», z.B. «Farbe: Rot»). Variantengruppen und Werte werden im Programm oder in ihrer eigenen Excel-Datei erfasst. Braucht ein Artikel mehr Optionen, am Ende weitere Spalten «Option 4», «Option 5» usw. anhängen.",
+    "Varianten: Die Optionen werden aus der Liste gewählt (Tabellenblatt «Optionen», z.B. «Farbe: Rot»; das Blatt ist nur die Auswahlliste und wird nicht importiert). Variantengruppen und Werte werden im Programm oder in ihrer eigenen Excel-Datei erfasst. Braucht ein Artikel mehr Optionen, am Ende weitere Spalten «Option 4», «Option 5» usw. anhängen.",
     "Bei Varianten steht in «Name» der Name ohne Optionen (z.B. Arden); das Programm hängt die Optionen an (Arden - Schwarz / M), siehe «Name mit Optionen (automatisch)». Alle Varianten eines Produkts haben denselben Namen ohne Optionen und dieselben Variantengruppen in derselben Reihenfolge; ein geänderter Name und eine geänderte Reihenfolge gelten für alle, auch für Varianten, die nicht in der Datei stehen.",
-    "«Variante von» enthält die Art-Nr. eines Artikels des Produkts; der Export trägt den Stammartikel ein, den ersten Artikel des Produkts. Für eine weitere Variante eine Zeile kopieren, Art-Nr. leeren und die Optionen ändern; ist «Variante von» ausgefüllt, darf «Name» leer bleiben.",
-    "Neues Produkt nur aus neuen Zeilen: «Variante von» leer lassen; Zeilen mit Optionen und gleichem Namen werden zu einem Produkt. Einzelne Artikel zusammenführen: bei den übrigen die Art-Nr. des einen in «Variante von» eintragen und bei allen Optionen wählen. «Variante von» und Optionen leeren löst einen Artikel aus seinen Varianten.",
+    "«Variante von» enthält die Art-Nr. eines Artikels des Produkts; der Export trägt den Stammartikel ein: den Basisartikel, sonst den ersten Artikel des Produkts. Für eine weitere Variante eine Zeile kopieren, Art-Nr. leeren und die Optionen ändern; ist «Variante von» ausgefüllt, darf «Name» leer bleiben.",
+    "Basisartikel: Ein Artikel des Produkts ohne Optionen (mit «Variante von», aber leeren Options-Spalten) heisst wie das Produkt, z.B. Arden. Er dient z.B. in Aufträgen für Spezialanfertigungen. Ein Produkt hat höchstens einen Basisartikel, und er hat nie Bestand (Bestand wird als 0 übernommen).",
+    "Bestellbar und Auf Bestellung gelten nur in der Zeile des Basisartikels: Bestellbar Ja/Nein (leer = Nein), und in «Auf Bestellung» die Werte, in denen er bestellt werden kann, z.B. «Grösse: XS, S, M; Textilfarbe: Violett, Grau»; «Grösse: *» steht für alle Werte. Nur Variantengruppen des Produkts; ist er bestellbar, braucht jede davon mindestens einen Wert. Bei Varianten bleiben beide Spalten leer.",
+    "Neues Produkt nur aus neuen Zeilen: «Variante von» leer lassen; Zeilen mit gleichem Namen werden zu einem Produkt, eine davon ohne Optionen wird der Basisartikel. Einzelne Artikel zusammenführen: bei den übrigen die Art-Nr. des einen in «Variante von» eintragen und Optionen wählen; die Zeile des einen ohne Optionen macht ihn zum Basisartikel. «Variante von» und Optionen leeren löst eine Variante aus ihrem Produkt; der Basisartikel bleibt immer ohne Optionen in seinem Produkt.",
     "Leeres Feld: Bestand und Aktions-Rabatt zählen als 0, Aktiv als Ja, Auslaufend und Veredelung als Nein, die übrigen Angaben werden geleert.",
     "Der Bestand wird auf den Wert in der Datei gesetzt. Verkäufe seit dem Export sind darin nicht enthalten: Exportieren Sie frisch, bevor Sie den Bestand anpassen.",
     "Artikel werden nie gelöscht. Eine fehlende Zeile lässt den Artikel unverändert; zum Ausblenden «Aktiv» auf Nein setzen.",
@@ -128,7 +134,7 @@ fn build_workbook(
 
     let sheet = workbook.add_worksheet();
     sheet.set_name(SHEET)?;
-    let widths = [12.0, 26.0, 34.0, 14.0, 20.0, 34.0, 14.0, 34.0, 12.0, 10.0, 17.0, 8.0, 11.0, 11.0];
+    let widths = [12.0, 26.0, 34.0, 14.0, 20.0, 34.0, 14.0, 34.0, 12.0, 10.0, 17.0, 8.0, 11.0, 11.0, 14.0, 44.0];
     let required = [NAME, SUBGROUP_ID, PRICE];
     let header_cells: Vec<(&str, bool, f64)> = headers
         .iter()
@@ -139,7 +145,7 @@ fn build_workbook(
     let text = workbook::text_format();
     let amount = Format::new().set_num_format("0.00");
     // Also for rows added in Excel: a number like 00123 keeps its zeros.
-    for column in [0, 1, 3, 6, 7] {
+    for column in [0, 1, 3, 6, 7, 15] {
         sheet.set_column_format(column, &text)?;
     }
     for index in 0..option_columns {
@@ -163,6 +169,11 @@ fn build_workbook(
         sheet.write_string(row, 11, flag_text(article.active))?;
         sheet.write_string(row, 12, flag_text(article.discontinued))?;
         sheet.write_string(row, 13, flag_text(article.is_finishing))?;
+        // Only the base article's row says how the product is ordered.
+        if article.variant_group_id.is_some() && article.options.is_empty() {
+            sheet.write_string(row, 14, flag_text(article.base_orderable))?;
+            sheet.write_string_with_format(row, 15, on_order_text(&article.base_offered_options), &text)?;
+        }
         for (index, option) in article.options.iter().enumerate() {
             let cell = option_text(&option.option_group_name, &option.value);
             sheet.write_string_with_format(row, option_column(index), cell, &text)?;
@@ -193,7 +204,7 @@ fn build_workbook(
     }
 
     let yes_no = DataValidation::new().allow_list_strings(&["Ja", "Nein"])?;
-    sheet.add_data_validation(1, 11, last_row, 13, &yes_no)?;
+    sheet.add_data_validation(1, 11, last_row, 14, &yes_no)?;
     if !subgroups.is_empty() {
         let ids = Formula::new(format!("={LEGEND_SHEET}!$A$2:$A${}", subgroups.len() + 1));
         let id_list = DataValidation::new().allow_list_formula(ids);
@@ -224,6 +235,14 @@ fn build_workbook(
     workbook::write_headers(
         options_sheet,
         &[("Option", true, 30.0), ("Variantengruppe", true, 24.0), ("Wert", true, 20.0), (ACTIVE, true, 8.0)],
+    )?;
+    // Beside the list, which the option columns pick from, so its range stays as it is.
+    options_sheet.set_column_width(5, 70.0)?;
+    options_sheet.write_string_with_format(
+        0,
+        5,
+        "Nur Auswahlliste für die Options-Spalten, wird nicht importiert. Neue Variantengruppen und Werte im Programm unter «Variantengruppen» erfassen (oder mit deren Excel-Datei) und die Artikel-Datei neu exportieren.",
+        &Format::new().set_italic().set_text_wrap(),
     )?;
     let mut row = 1;
     for group in option_groups {
@@ -257,6 +276,9 @@ struct Checked<'a> {
     active: bool,
     discontinued: bool,
     is_finishing: bool,
+    /// Only for a base article: whether it can be ordered, and in which values.
+    orderable: bool,
+    on_order: Vec<ArticleOption>,
 }
 
 /// Which product the variants of a file belong to.
@@ -316,6 +338,65 @@ fn parse_option(text: &str, option_groups: &[OptionGroup], existing: Option<&Art
         option_value_id: stored.id,
         value: stored.value.clone(),
     })
+}
+
+/// The values a base article is offered in, as the file writes them:
+/// "Grösse: XS, S; Farbe: Violett".
+fn on_order_text(options: &[ArticleOption]) -> String {
+    let mut groups: Vec<(&str, Vec<&str>)> = Vec::new();
+    for option in options {
+        match groups.iter_mut().find(|(name, _)| *name == option.option_group_name) {
+            Some((_, values)) => values.push(&option.value),
+            None => groups.push((&option.option_group_name, vec![&option.value])),
+        }
+    }
+    groups.iter().map(|(name, values)| format!("{name}: {}", values.join(", "))).collect::<Vec<_>>().join("; ")
+}
+
+/// "Grösse: XS, S; Farbe: *" as values of the stored option groups ("*":
+/// all of the group's values).
+fn parse_on_order(text: &str, option_groups: &[OptionGroup]) -> Result<Vec<ArticleOption>, String> {
+    let mut options: Vec<ArticleOption> = Vec::new();
+    for part in text.split(';').map(str::trim).filter(|p| !p.is_empty()) {
+        let Some((group_name, list)) = part.split_once(':') else {
+            return Err(format!("{ON_ORDER}: «{part}»: erwartet wird z.B. «Grösse: S, M; Farbe: Rot»"));
+        };
+        let group_name = group_name.trim();
+        let group = option_groups
+            .iter()
+            .find(|g| g.name.to_lowercase() == group_name.to_lowercase())
+            .ok_or_else(|| format!("{ON_ORDER}: Variantengruppe «{group_name}» gibt es nicht"))?;
+        if options.iter().any(|o| o.option_group_id == group.id) {
+            return Err(format!("{ON_ORDER}: Variantengruppe «{}» kommt mehrfach vor", group.name));
+        }
+        let names: Vec<&str> = list.split(',').map(str::trim).filter(|v| !v.is_empty()).collect();
+        if names.is_empty() {
+            return Err(format!("{ON_ORDER}: bei «{}» fehlen die Werte", group.name));
+        }
+        let values: Vec<_> = if names == ["*"] {
+            group.values.iter().collect()
+        } else {
+            let mut values = Vec::with_capacity(names.len());
+            for name in names {
+                let value = group
+                    .values
+                    .iter()
+                    .find(|v| v.value.to_lowercase() == name.to_lowercase())
+                    .ok_or_else(|| format!("{ON_ORDER}: Wert «{name}» gibt es in «{}» nicht", group.name))?;
+                if !values.iter().any(|v: &&_| std::ptr::eq(*v, value)) {
+                    values.push(value);
+                }
+            }
+            values
+        };
+        options.extend(values.into_iter().map(|value| ArticleOption {
+            option_group_id: group.id,
+            option_group_name: group.name.clone(),
+            option_value_id: value.id,
+            value: value.value.clone(),
+        }));
+    }
+    Ok(options)
 }
 
 fn options_label(options: &[ArticleOption]) -> String {
@@ -395,9 +476,6 @@ fn plan(
                 if found.is_none() {
                     errors.push(format!("{VARIANT_OF}: Art-Nr. {reference} gibt es nicht"));
                 }
-                if option_headers.iter().all(|h| row.text(h).is_empty()) {
-                    errors.push(format!("Eine Variante braucht mindestens eine Option ({})", option_headers[0]));
-                }
                 found
             }
         };
@@ -446,6 +524,11 @@ fn plan(
         let active = flag(ACTIVE, true);
         let discontinued = flag(DISCONTINUED, false);
         let is_finishing = flag(FINISHING, false);
+        let orderable = flag(ORDERABLE, false);
+        let on_order = parse_on_order(row.text(ON_ORDER), option_groups).unwrap_or_else(|message| {
+            errors.push(message);
+            Vec::new()
+        });
         if let Some(article) = existing {
             if !is_finishing && used_as_finishing.contains(&article.id) {
                 errors.push("Veredelung kann nicht entfernt werden: Der Artikel ist an anderen Artikeln angehängt".into());
@@ -473,6 +556,8 @@ fn plan(
             active,
             discontinued,
             is_finishing,
+            orderable,
+            on_order,
         });
     }
 
@@ -485,6 +570,11 @@ fn plan(
 
     for (row, variant) in checked.into_iter().zip(variants) {
         let name = variant.as_ref().map_or(row.name.clone(), |v| v.full_name.clone());
+        // A base article never has stock.
+        let stock = match &variant {
+            Some(v) if v.assignment.option_value_ids.is_empty() => 0,
+            _ => row.stock,
+        };
         let Some(article) = row.existing else {
             plan.preview.created.push(ImportChange { row: row.number, label: name.clone(), changes: Vec::new() });
             plan.actions.push(Action::Create(
@@ -496,7 +586,7 @@ fn plan(
                     description: row.description,
                     is_finishing: row.is_finishing,
                     price_cents: row.price_cents,
-                    stock: row.stock,
+                    stock,
                     discontinued: row.discontinued,
                     discount_percent: row.discount_percent,
                     component_links: Vec::new(),
@@ -512,6 +602,7 @@ fn plan(
                 current.map(VariantTarget::Group) != Some(v.assignment.target.clone())
                     || article.variant_base_name.as_deref() != Some(v.assignment.base_name.as_str())
                     || option_ids(&article.options) != v.assignment.option_value_ids
+                    || v.assignment.base_offer.as_ref().is_some_and(|offer| *offer != current_offer(article))
             }
         };
         let update = UpdateArticle {
@@ -523,13 +614,19 @@ fn plan(
             description: row.description,
             is_finishing: row.is_finishing,
             price_cents: row.price_cents,
-            stock: row.stock,
+            stock,
             active: row.active,
             discontinued: row.discontinued,
             discount_percent: row.discount_percent,
             component_links: Vec::new(),
-            // Written by the action's variant, not by this.
+            // Written by the action's variant, not by these.
             option_value_ids: option_ids(&row.options),
+            leave_variant_group: false,
+            // The base article's offer is written by the action's variant.
+            base_orderable: false,
+            base_offered_value_ids: Vec::new(),
+            variant_states: Vec::new(),
+            product_option_groups: Vec::new(),
         };
         let mut changes = changes_of(article, &update);
         if variant_changed {
@@ -541,6 +638,23 @@ fn plan(
             let (old, new) = (options_label(&article.options), options_label(&row.options));
             if old != new {
                 changes.push(format!("Optionen: {old} → {new}"));
+            }
+            if let Some(offer) = variant.as_ref().and_then(|v| v.assignment.base_offer.as_ref()) {
+                if offer.orderable != article.base_orderable {
+                    changes.push(format!(
+                        "Bestellbar: {} → {}",
+                        flag_text(article.base_orderable),
+                        flag_text(offer.orderable)
+                    ));
+                }
+                let (old, new) = (on_order_text(&article.base_offered_options), on_order_text(&row.on_order));
+                if offer.option_value_ids != current_offer(article).option_value_ids {
+                    changes.push(format!(
+                        "Auf Bestellung: {} → {}",
+                        if old.is_empty() { "–" } else { &old },
+                        if new.is_empty() { "–" } else { &new }
+                    ));
+                }
             }
         }
         if changes.is_empty() {
@@ -557,10 +671,11 @@ fn plan(
     plan
 }
 
-/// Works out the product of each row with options and checks what needs
-/// all rows: the variants of a product share their name without options and
-/// their option groups (in the same order), and each combination exists
-/// once, counting the product's variants that aren't in the file.
+/// Works out the product of each row with options or a «Variante von» and
+/// checks what needs all rows: the articles of a product share their name
+/// without options and their option groups (in the same order), and each
+/// combination exists once, counting the product's articles that aren't in
+/// the file. A row of a product without options is its base article.
 fn plan_variants(rows: &[Checked], articles: &[Article], errors: &mut Vec<ImportRowError>) -> Vec<Option<VariantPlan>> {
     let mut error = |row: u32, message: String| errors.push(ImportRowError { row, message });
     // An article other rows refer to belongs to the same product as they do.
@@ -568,11 +683,15 @@ fn plan_variants(rows: &[Checked], articles: &[Article], errors: &mut Vec<Import
     let in_file: HashSet<i64> = rows.iter().filter_map(|r| r.existing.map(|a| a.id)).collect();
 
     let mut products: Vec<(Product, Vec<usize>)> = Vec::new();
+    let mut new_without_options: Vec<usize> = Vec::new();
     for (index, row) in rows.iter().enumerate() {
-        if row.options.is_empty() {
+        let reference = row.variant_of.or(row.existing.filter(|a| referenced.contains(&a.id)));
+        if row.options.is_empty() && reference.is_none() {
+            if row.existing.is_none() {
+                new_without_options.push(index);
+            }
             continue;
         }
-        let reference = row.variant_of.or(row.existing.filter(|a| referenced.contains(&a.id)));
         let product = match reference {
             Some(article) => article.variant_group_id.map_or(Product::Article(article.id), Product::Group),
             None => Product::Name(row.name.to_lowercase()),
@@ -582,15 +701,33 @@ fn plan_variants(rows: &[Checked], articles: &[Article], errors: &mut Vec<Import
             None => products.push((product, vec![index])),
         }
     }
+    // A new row without options, named like a new product, is its base article.
+    for index in new_without_options {
+        let product = Product::Name(rows[index].name.to_lowercase());
+        if let Some((_, members)) = products.iter_mut().find(|(p, _)| *p == product) {
+            members.push(index);
+        }
+    }
 
     let mut plans: Vec<Option<VariantPlan>> = rows.iter().map(|_| None).collect();
+    // Rows of a product without options: its base article.
+    let base_rows: HashSet<usize> =
+        products.iter().flat_map(|(_, members)| members.iter().copied()).filter(|&m| rows[m].options.is_empty()).collect();
     for (product_index, (product, members)) in products.iter().enumerate() {
-        let first = &rows[members[0]];
         if let Product::Article(id) = product {
+            let code = articles.iter().find(|a| a.id == *id).map_or("", |a| a.code.as_str());
             if !members.iter().any(|&m| rows[m].existing.is_some_and(|a| a.id == *id)) {
-                let code = articles.iter().find(|a| a.id == *id).map_or("", |a| a.code.as_str());
                 for &m in members {
-                    error(rows[m].number, format!("Art-Nr. {code} ist noch keine Variante: auch in ihrer Zeile die Optionen wählen"));
+                    error(
+                        rows[m].number,
+                        format!("Art-Nr. {code} ist noch keine Variante: ihre Zeile gehört auch in die Datei (ohne Optionen wird sie der Basisartikel)"),
+                    );
+                }
+                continue;
+            }
+            if members.iter().all(|&m| rows[m].options.is_empty()) {
+                for &m in members {
+                    error(rows[m].number, format!("Varianten von Art-Nr. {code} brauchen Optionen"));
                 }
                 continue;
             }
@@ -645,36 +782,121 @@ fn plan_variants(rows: &[Checked], articles: &[Article], errors: &mut Vec<Import
                 .collect(),
             _ => HashMap::new(),
         };
-        let structure: Vec<i64> = first.options.iter().map(|o| o.option_group_id).collect();
+        // The base article has no options and fits any order.
+        let first = members.iter().map(|&m| &rows[m]).find(|r| !r.options.is_empty());
+        let structure: Vec<i64> = first.map_or(Vec::new(), |r| r.options.iter().map(|o| o.option_group_id).collect());
+        // The product's option groups, for the base article's offer: from
+        // the file, or else from its variants outside it.
+        let product_groups: Vec<(i64, String)> = first
+            .map(|r| &r.options)
+            .or_else(|| match product {
+                Product::Group(group_id) => articles
+                    .iter()
+                    .find(|a| a.variant_group_id == Some(*group_id) && !a.options.is_empty())
+                    .map(|a| &a.options),
+                _ => None,
+            })
+            .map_or(Vec::new(), |options| {
+                options.iter().map(|o| (o.option_group_id, o.option_group_name.clone())).collect()
+            });
         for &m in members {
             let row = &rows[m];
             let full_name = variant_name(&base_name, &row.options);
-            if row.options.iter().map(|o| o.option_group_id).ne(structure.iter().copied()) {
-                error(
-                    row.number,
-                    format!(
-                        "Alle Varianten von «{base_name}» brauchen dieselben Variantengruppen in derselben Reihenfolge wie Zeile {}",
-                        first.number
-                    ),
-                );
-                continue;
+            if let Some(first) = first.filter(|_| !row.options.is_empty()) {
+                if row.options.iter().map(|o| o.option_group_id).ne(structure.iter().copied()) {
+                    error(
+                        row.number,
+                        format!(
+                            "Alle Varianten von «{base_name}» brauchen dieselben Variantengruppen in derselben Reihenfolge wie Zeile {}",
+                            first.number
+                        ),
+                    );
+                    continue;
+                }
             }
             if let Some(other) = taken.insert(combination(&row.options), format!("Zeile {}", row.number)) {
-                error(row.number, format!("«{full_name}» gibt es schon ({other})"));
+                let message = match row.options.is_empty() {
+                    true => format!("«{base_name}» hat schon einen Basisartikel ohne Optionen ({other})"),
+                    false => format!("«{full_name}» gibt es schon ({other})"),
+                };
+                error(row.number, message);
                 continue;
             }
+            let base_offer = if row.options.is_empty() {
+                if let Some(extra) =
+                    row.on_order.iter().find(|o| !product_groups.iter().any(|(id, _)| *id == o.option_group_id))
+                {
+                    error(row.number, format!("{ON_ORDER}: «{}» ist keine Variantengruppe von «{base_name}»", extra.option_group_name));
+                    continue;
+                }
+                if row.orderable {
+                    if product_groups.is_empty() {
+                        error(row.number, format!("«{base_name}» hat noch keine Varianten und kann nicht bestellbar sein"));
+                        continue;
+                    }
+                    if let Some((_, name)) =
+                        product_groups.iter().find(|(id, _)| !row.on_order.iter().any(|o| o.option_group_id == *id))
+                    {
+                        error(row.number, format!("Bestellbar: bei «{name}» mindestens einen Wert in «{ON_ORDER}» angeben"));
+                        continue;
+                    }
+                }
+                let mut option_value_ids = option_ids(&row.on_order);
+                option_value_ids.sort_unstable();
+                Some(BaseOffer { orderable: row.orderable, option_value_ids })
+            } else {
+                None
+            };
             plans[m] = Some(VariantPlan {
                 assignment: VariantAssignment {
                     target: target.clone(),
                     base_name: base_name.clone(),
                     option_value_ids: option_ids(&row.options),
+                    base_offer,
                 },
                 full_name,
                 product_label: product_label.clone(),
             });
         }
     }
+    // Only a base article is ordered in options.
+    for (index, row) in rows.iter().enumerate() {
+        if !base_rows.contains(&index) && (row.orderable || !row.on_order.is_empty()) {
+            error(
+                row.number,
+                format!("{ORDERABLE} und {ON_ORDER} gelten nur in der Zeile des Basisartikels; hier leer lassen"),
+            );
+        }
+    }
+    // The base article defines its product and stays in it, without options.
+    for (index, row) in rows.iter().enumerate() {
+        let Some((article, group_id)) =
+            row.existing.filter(|a| a.options.is_empty()).and_then(|a| a.variant_group_id.map(|g| (a, g)))
+        else {
+            continue;
+        };
+        let stays = plans[index].as_ref().is_some_and(|plan| {
+            plan.assignment.target == VariantTarget::Group(group_id) && plan.assignment.option_value_ids.is_empty()
+        });
+        if !stays {
+            error(
+                row.number,
+                format!(
+                    "Art-Nr. {} ist der Basisartikel von «{}»: er bleibt ohne Optionen in seinem Produkt",
+                    article.code,
+                    article.variant_base_name.as_deref().unwrap_or(&article.name)
+                ),
+            );
+        }
+    }
     plans
+}
+
+/// The base article's offer as stored, comparable with the file's.
+fn current_offer(article: &Article) -> BaseOffer {
+    let mut option_value_ids: Vec<i64> = article.base_offered_options.iter().map(|o| o.option_value_id).collect();
+    option_value_ids.sort_unstable();
+    BaseOffer { orderable: article.base_orderable, option_value_ids }
 }
 
 fn changes_of(article: &Article, update: &UpdateArticle) -> Vec<String> {
@@ -786,15 +1008,18 @@ mod tests {
     /// then optionally Variante von and the options; the automatic columns
     /// are left empty.
     fn write(path: &Path, rows: &[Vec<&str>]) {
-        let option_columns = rows.iter().map(|r| r.len().saturating_sub(12)).max().unwrap_or(0).max(MIN_OPTION_COLUMNS);
+        let option_columns = rows.iter().map(|r| r.len().saturating_sub(14)).max().unwrap_or(0).max(MIN_OPTION_COLUMNS);
         let headers = template(option_columns);
         let headers: Vec<&str> = headers.iter().map(String::as_str).collect();
         let rows: Vec<Vec<&str>> = rows
             .iter()
             .map(|r| {
                 let at = |i: usize| r.get(i).copied().unwrap_or("");
-                let mut row = vec![at(0), at(1), "", at(11), at(2), "", at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10)];
-                row.extend(r.iter().skip(12));
+                let mut row = vec![
+                    at(0), at(1), "", at(11), at(2), "", at(3), at(4), at(5), at(6), at(7), at(8), at(9), at(10), at(12),
+                    at(13),
+                ];
+                row.extend(r.iter().skip(14));
                 row.resize(headers.len(), "");
                 row
             })
@@ -804,9 +1029,14 @@ mod tests {
 
     /// Art-Nr., Name, Variante von and options; the rest as for a shirt.
     fn variant_row<'a>(code: &'a str, name: &'a str, variant_of: &'a str, options: &[&'a str]) -> Vec<&'a str> {
-        let mut row = vec![code, name, "5", "", "", "25", "1", "", "", "", "", variant_of];
+        let mut row = vec![code, name, "5", "", "", "25", "1", "", "", "", "", variant_of, "", ""];
         row.extend(options);
         row
+    }
+
+    /// A base article's row with how it can be ordered.
+    fn base_row<'a>(code: &'a str, name: &'a str, variant_of: &'a str, orderable: &'a str, on_order: &'a str) -> Vec<&'a str> {
+        vec![code, name, "5", "", "", "25", "", "", "", "", "", variant_of, orderable, on_order]
     }
 
     /// Option groups, and article 1 and 3 as variants of "Shirt".
@@ -1063,6 +1293,135 @@ mod tests {
             assert_eq!((red.name.as_str(), red.variant_group_id, red.options.len()), ("Shirt rot", None, 0));
             let groups: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM article_variant_group").fetch_one(pool).await.unwrap();
             assert_eq!(groups, 0, "the empty group was left behind");
+        });
+    }
+
+    #[test]
+    fn a_row_without_options_is_the_base_article() {
+        with_pool(async |pool, dir| {
+            add_variants(pool).await;
+            let path = dir.join("artikel.xlsx");
+            write(
+                &path,
+                &[
+                    // A base article for the shirt, ...
+                    variant_row("", "Shirt", "K7Q2XM", &[]),
+                    // ... and a new product with one, by their name.
+                    variant_row("", "Arden", "", &["Farbe: Rot"]),
+                    variant_row("", "Arden", "", &[]),
+                    variant_row("", "Arden", "", &["Farbe: Blau"]),
+                    // The polo is referred to and stays without options.
+                    variant_row("P1P2P3", "Polo", "", &[]),
+                    variant_row("", "Polo", "P1P2P3", &["Farbe: Rot"]),
+                ],
+            );
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors.is_empty(), "{:?}", check.errors);
+            apply(pool, &path).await.unwrap();
+
+            let articles = ArticleRepository::list(pool).await.unwrap();
+            let shirt = by_name(&articles, "Shirt");
+            assert_eq!((shirt.variant_group_id, shirt.options.len()), (Some(1), 0));
+            assert_eq!(by_name(&articles, "Shirt - Rot / M").variant_origin_code.as_deref(), Some(shirt.code.as_str()));
+            let arden = by_name(&articles, "Arden");
+            assert!(arden.variant_group_id.is_some());
+            assert_eq!(by_name(&articles, "Arden - Blau").variant_origin_code.as_deref(), Some(arden.code.as_str()));
+            let polo = by_name(&articles, "Polo");
+            assert_eq!(by_name(&articles, "Polo - Rot").variant_group_id, polo.variant_group_id);
+            assert_eq!(polo.variant_origin_code.as_deref(), Some("P1P2P3"));
+
+            // The export refers to the base articles and reads back unchanged.
+            export(pool, &path).await.unwrap();
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors.is_empty(), "{:?}", check.errors);
+            assert_eq!((check.created.len(), check.updated.len()), (0, 0), "{:?}", check.updated);
+
+            // One base article per product.
+            write(&path, &[variant_row("", "Shirt", "B1B2B3", &[])]);
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors[0].message.contains("Basisartikel"), "{:?}", check.errors);
+
+            // It stays in its product, without options.
+            let code = shirt.code.clone();
+            write(&path, &[variant_row(&code, "Shirt", "", &[])]);
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors[0].message.contains("ist der Basisartikel"), "{:?}", check.errors);
+            write(&path, &[variant_row(&code, "Shirt", &code, &["Farbe: Grün", "Grösse: L"])]);
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors.iter().any(|e| e.message.contains("ist der Basisartikel")), "{:?}", check.errors);
+        });
+    }
+
+    #[test]
+    fn a_base_article_is_made_orderable_in_one_go() {
+        with_pool(async |pool, dir| {
+            add_variants(pool).await;
+            let path = dir.join("artikel.xlsx");
+            write(
+                &path,
+                &[
+                    base_row("", "Arden", "", "Ja", "Farbe: Grün, rot; Grösse: *"),
+                    variant_row("", "Arden", "", &["Farbe: Rot", "Grösse: M"]),
+                    variant_row("", "Arden", "", &["Farbe: Blau", "Grösse: M"]),
+                ],
+            );
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors.is_empty(), "{:?}", check.errors);
+            apply(pool, &path).await.unwrap();
+            let articles = ArticleRepository::list(pool).await.unwrap();
+            let arden = by_name(&articles, "Arden");
+            assert!(arden.base_orderable);
+            assert_eq!(on_order_text(&arden.base_offered_options), "Farbe: Rot, Grün; Grösse: M, L");
+
+            // The export writes it back, unchanged on import.
+            export(pool, &path).await.unwrap();
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors.is_empty(), "{:?}", check.errors);
+            assert_eq!(check.updated.len(), 0, "{:?}", check.updated);
+
+            // A changed offer of an existing base article.
+            let code = arden.code.clone();
+            write(&path, &[base_row(&code, "Arden", &code, "Nein", "Farbe: Grün; Grösse: L")]);
+            let check = preview(pool, &path).await.unwrap();
+            assert!(check.errors.is_empty(), "{:?}", check.errors);
+            let changes = &check.updated[0].changes;
+            assert!(changes.contains(&"Bestellbar: Ja → Nein".to_string()), "{changes:?}");
+            assert!(changes.contains(&"Auf Bestellung: Farbe: Rot, Grün; Grösse: M, L → Farbe: Grün; Grösse: L".to_string()), "{changes:?}");
+            apply(pool, &path).await.unwrap();
+            let arden = ArticleRepository::find_by_id(pool, arden.id).await.unwrap().unwrap();
+            assert_eq!((arden.base_orderable, arden.base_offered_options.len()), (false, 2));
+        });
+    }
+
+    #[test]
+    fn an_offer_needs_a_base_article_and_the_products_groups() {
+        with_pool(async |pool, dir| {
+            add_variants(pool).await;
+            let path = dir.join("artikel.xlsx");
+            write(
+                &path,
+                &[
+                    // Orderable, but without a size.
+                    base_row("", "Arden", "", "Ja", "Farbe: Grün"),
+                    variant_row("", "Arden", "", &["Farbe: Rot", "Grösse: M"]),
+                    // Ärmel isn't a group of the shirt.
+                    base_row("", "Shirt", "K7Q2XM", "Nein", "Ärmel: Kurz"),
+                    // Only the base article is ordered in options.
+                    {
+                        let mut row = variant_row("", "Polo", "", &["Farbe: Rot"]);
+                        row[12] = "Ja";
+                        row
+                    },
+                    base_row("", "Hemd", "", "", "Farbe: Lila"),
+                ],
+            );
+            let check = preview(pool, &path).await.unwrap();
+            let messages: Vec<&str> = check.errors.iter().map(|e| e.message.as_str()).collect();
+            assert_eq!(check.errors.iter().map(|e| e.row).collect::<Vec<_>>(), vec![2, 4, 5, 6], "{messages:#?}");
+            assert!(messages[0].contains("bei «Grösse»"), "{messages:?}");
+            assert!(messages[1].contains("keine Variantengruppe"), "{messages:?}");
+            assert!(messages[2].contains("nur in der Zeile des Basisartikels"), "{messages:?}");
+            assert!(messages[3].contains("Lila"), "{messages:?}");
         });
     }
 

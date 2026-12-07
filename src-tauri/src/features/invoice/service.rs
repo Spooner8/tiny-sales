@@ -374,7 +374,7 @@ mod tests {
                     status: "open".into(),
                     payment_method: PaymentMethod::Invoice,
                     discount: None,
-                    items: vec![SaveCustomerOrderItem { id: None, article_id: 1, quantity: 1, discount: None, note: None }],
+                    items: vec![SaveCustomerOrderItem { id: None, article_id: 1, quantity: 1, discount: None, note: None, option_value_ids: Vec::new() }],
                 },
             )
             .await

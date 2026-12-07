@@ -44,6 +44,12 @@ export function ArticleTable({
   const productSubgroupNameById = new Map(productSubgroups.map((s) => [s.id, s.name]));
   const groupName = (article: Article) => productGroupNameById.get(article.productGroupId) ?? "";
   const subgroupName = (article: Article) => productSubgroupNameById.get(article.productSubgroupId) ?? "";
+  // Products with a base article, which manages their variants. One without
+  // (from before base articles) gets it through «Varianten» of a variant.
+  const groupsWithBase = new Set(
+    articles.filter((a) => a.variantGroupId !== null && a.options.length === 0).map((a) => a.variantGroupId),
+  );
+  const isManagedVariant = (article: Article) => article.options.length > 0 && groupsWithBase.has(article.variantGroupId);
 
   const columns = [
     columnHelper.accessor("code", {
@@ -136,9 +142,14 @@ export function ArticleTable({
           <Button variant="secondary" size="sm" onClick={() => onEdit(row.original)}>
             Bearbeiten
           </Button>
-          <Button variant="secondary" size="sm" onClick={() => onCreateVariants(row.original)}>
-            Varianten
-          </Button>
+          {/* A variant is managed through its product's base article. */}
+          {isManagedVariant(row.original) ? (
+            <Badge tone="neutral">Variante</Badge>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => onCreateVariants(row.original)}>
+              Varianten
+            </Button>
+          )}
           {row.original.active && (
             <Button variant="danger" size="sm" onClick={() => onDeactivate(row.original.id)}>
               Deaktivieren

@@ -7,7 +7,7 @@ use crate::money;
 
 use super::model::{
     variant_name, Article, ArticleComponentDetail, ArticleOption, NewArticle, NewArticleComponentLink,
-    UpdateArticle, VariantAssignment, VariantTarget,
+    ProductRestructure, UpdateArticle, VariantAssignment, VariantTarget,
 };
 
 #[derive(FromRow)]
@@ -30,6 +30,7 @@ struct ArticleRow {
     variant_group_id: Option<i64>,
     variant_base_name: Option<String>,
     variant_origin_code: Option<String>,
+    base_orderable: bool,
 }
 
 #[derive(FromRow)]
@@ -65,7 +66,12 @@ struct ArticleComponentRow {
 }
 
 impl ArticleRow {
-    fn into_domain(self, components: Vec<ArticleComponentDetail>, options: Vec<ArticleOption>) -> Article {
+    fn into_domain(
+        self,
+        components: Vec<ArticleComponentDetail>,
+        options: Vec<ArticleOption>,
+        base_offered_options: Vec<ArticleOption>,
+    ) -> Article {
         let components_total: i64 = components.iter().map(|c| c.price_cents).sum();
         let total_price_cents = self.price_cents + components_total;
         Article {
@@ -91,6 +97,8 @@ impl ArticleRow {
             variant_base_name: self.variant_base_name,
             variant_origin_code: self.variant_origin_code,
             options,
+            base_orderable: self.base_orderable,
+            base_offered_options,
         }
     }
 }
@@ -101,7 +109,10 @@ const SELECT_FROM: &str = "SELECT article.id, article.code, article.name, articl
             article.variant_group_id, article_variant_group.base_name as variant_base_name,
             (SELECT origin.code FROM article origin
              WHERE origin.variant_group_id = article.variant_group_id
-             ORDER BY origin.id LIMIT 1) as variant_origin_code
+             ORDER BY EXISTS (SELECT 1 FROM article_option_value WHERE article_option_value.article_id = origin.id),
+                      origin.id
+             LIMIT 1) as variant_origin_code,
+            COALESCE(article_variant_group.base_orderable, 0) as base_orderable
      FROM article
      LEFT JOIN article_variant_group ON article_variant_group.id = article.variant_group_id";
 
@@ -142,15 +153,47 @@ impl ArticleRepository {
         let ids: Vec<i64> = rows.iter().map(|r| r.id).collect();
         let mut components_by_article = Self::components_for(pool, &ids).await?;
         let mut options_by_article = Self::options_for(pool, &ids).await?;
+        let mut group_ids: Vec<i64> = rows.iter().filter_map(|r| r.variant_group_id).collect();
+        group_ids.sort_unstable();
+        group_ids.dedup();
+        let offered_by_group = Self::offered_values_for(pool, &group_ids).await?;
 
         Ok(rows
             .into_iter()
             .map(|row| {
                 let components = components_by_article.remove(&row.id).unwrap_or_default();
                 let options = options_by_article.remove(&row.id).unwrap_or_default();
-                row.into_domain(components, options)
+                let offered = row.variant_group_id.and_then(|id| offered_by_group.get(&id)).cloned().unwrap_or_default();
+                row.into_domain(components, options, offered)
             })
             .collect())
+    }
+
+    /// The values the base articles of the given variant groups are offered
+    /// in, by group.
+    async fn offered_values_for(
+        pool: &SqlitePool,
+        group_ids: &[i64],
+    ) -> Result<HashMap<i64, Vec<ArticleOption>>, AppError> {
+        if group_ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let placeholders = group_ids.iter().map(|_| "?").collect::<Vec<_>>().join(", ");
+        let query = format!(
+            "SELECT offered.variant_group_id as article_id,
+                    option_group.id as option_group_id, option_group.name as option_group_name,
+                    option_value.id as option_value_id, option_value.value as value
+             FROM article_variant_group_offered_value offered
+             JOIN option_value ON option_value.id = offered.option_value_id
+             JOIN option_group ON option_group.id = option_value.option_group_id
+             WHERE offered.variant_group_id IN ({placeholders})
+             ORDER BY option_group.name, option_value.position"
+        );
+        let mut q = sqlx::query_as::<_, ArticleOptionRow>(&query);
+        for id in group_ids {
+            q = q.bind(id);
+        }
+        Ok(group_options(q.fetch_all(pool).await?))
     }
 
     async fn options_for(
@@ -317,13 +360,15 @@ impl ArticleRepository {
         Ok(id)
     }
 
-    /// Saves the article. With a base name it is a variant: it joins a new
+    /// Saves the article. With a base name it belongs to a product (as a
+    /// variant, or as its base article without options): it joins a new
     /// variant group if it had none, and the group's base name (and so the
     /// names of all its variants) follows. Without one it leaves its group.
     pub async fn update(
         pool: &SqlitePool,
         input: &UpdateArticle,
         variant_base_name: Option<&str>,
+        restructure: &ProductRestructure,
     ) -> Result<Article, AppError> {
         let mut tx = pool.begin().await?;
         Self::update_fields_in(&mut tx, input).await?;
@@ -337,8 +382,43 @@ impl ArticleRepository {
         match (variant_base_name, current_group) {
             (Some(base_name), Some(group_id)) => {
                 Self::set_variant_base_name(&mut tx, group_id, base_name).await?;
-                // Its order of the option groups applies to all variants.
+                // Its order of the option groups applies to all variants; the
+                // base article has none and keeps theirs.
                 Self::apply_option_order(&mut tx, group_id, &input.option_value_ids).await?;
+                if input.option_value_ids.is_empty() {
+                    // The base article's changes to the product's option groups.
+                    for value_id in &restructure.new_option_value_ids {
+                        sqlx::query(
+                            "INSERT INTO article_option_value (article_id, position, option_value_id)
+                             SELECT article.id,
+                                    (SELECT MAX(position) + 1 FROM article_option_value WHERE article_id = article.id), ?
+                             FROM article
+                             WHERE article.variant_group_id = ?
+                               AND EXISTS (SELECT 1 FROM article_option_value WHERE article_id = article.id)",
+                        )
+                        .bind(value_id)
+                        .bind(group_id)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                    if !restructure.group_order.is_empty() {
+                        Self::apply_group_order(&mut tx, group_id, &restructure.group_order).await?;
+                    }
+                    Self::set_base_offer(&mut tx, group_id, input.base_orderable, &input.base_offered_value_ids)
+                        .await?;
+                    for state in &input.variant_states {
+                        sqlx::query(
+                            "UPDATE article SET active = ?, updated_at = CURRENT_TIMESTAMP
+                             WHERE id = ? AND variant_group_id = ? AND active != ?",
+                        )
+                        .bind(state.active)
+                        .bind(state.article_id)
+                        .bind(group_id)
+                        .bind(state.active)
+                        .execute(&mut *tx)
+                        .await?;
+                    }
+                }
             }
             (Some(base_name), None) => {
                 let group_id = Self::create_variant_group(&mut tx, base_name).await?;
@@ -366,15 +446,18 @@ impl ArticleRepository {
     }
 
     /// Puts the source into a variant group (a new one if it has none) with
-    /// its options, and adds the new variants: each a copy of the source
-    /// with its own number, options, internal number, price and stock, and
-    /// the source's finishings. Returns the group and the new variants' ids.
+    /// its options (none: the base article), and adds the new variants: each
+    /// a copy of the source with its own number, options, internal number,
+    /// price and stock, and the source's finishings. `order` is one
+    /// variant's values, whose order of option groups applies to all.
+    /// Returns the group and the new variants' ids.
     pub async fn create_variants(
         pool: &SqlitePool,
         source: &Article,
         base_name: &str,
         source_option_value_ids: &[i64],
         variants: &[(String, NewArticle, Vec<i64>)],
+        order: &[i64],
     ) -> Result<(i64, Vec<i64>), AppError> {
         let mut tx = pool.begin().await?;
         let group_id = match source.variant_group_id {
@@ -389,6 +472,13 @@ impl ArticleRepository {
             }
         };
         Self::replace_options(&mut tx, source.id, source_option_value_ids).await?;
+        if source_option_value_ids.is_empty() {
+            // It is (or becomes) the base article, which has no stock.
+            sqlx::query("UPDATE article SET stock = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND stock != 0")
+                .bind(source.id)
+                .execute(&mut *tx)
+                .await?;
+        }
 
         let mut ids = Vec::with_capacity(variants.len());
         for (code, article, options) in variants {
@@ -407,7 +497,7 @@ impl ArticleRepository {
             Self::replace_options(&mut tx, id, options).await?;
             ids.push(id);
         }
-        Self::apply_option_order(&mut tx, group_id, source_option_value_ids).await?;
+        Self::apply_option_order(&mut tx, group_id, order).await?;
         tx.commit().await?;
         Ok((group_id, ids))
     }
@@ -442,8 +532,14 @@ impl ArticleRepository {
             Self::set_variant_base_name(tx, group_id, &assignment.base_name).await?;
             Self::set_variant_group(tx, *article_id, Some(group_id)).await?;
             Self::replace_options(tx, *article_id, &assignment.option_value_ids).await?;
-            if !touched.iter().any(|(id, _)| *id == group_id) {
-                touched.push((group_id, &assignment.option_value_ids));
+            if let Some(offer) = &assignment.base_offer {
+                Self::set_base_offer(tx, group_id, offer.orderable, &offer.option_value_ids).await?;
+            }
+            // The base article has no options and so no order.
+            match touched.iter_mut().find(|(id, _)| *id == group_id) {
+                Some((_, order)) if order.is_empty() => *order = &assignment.option_value_ids,
+                Some(_) => {}
+                None => touched.push((group_id, &assignment.option_value_ids)),
             }
         }
         for (group_id, order) in touched {
@@ -479,6 +575,34 @@ impl ArticleRepository {
             .bind(group_id)
             .execute(&mut **tx)
             .await?;
+        Ok(())
+    }
+
+    /// Whether the group's base article can be ordered, and in which values.
+    async fn set_base_offer(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        group_id: i64,
+        orderable: bool,
+        option_value_ids: &[i64],
+    ) -> Result<(), AppError> {
+        sqlx::query("UPDATE article_variant_group SET base_orderable = ? WHERE id = ?")
+            .bind(orderable)
+            .bind(group_id)
+            .execute(&mut **tx)
+            .await?;
+        sqlx::query("DELETE FROM article_variant_group_offered_value WHERE variant_group_id = ?")
+            .bind(group_id)
+            .execute(&mut **tx)
+            .await?;
+        for id in option_value_ids {
+            sqlx::query(
+                "INSERT OR IGNORE INTO article_variant_group_offered_value (variant_group_id, option_value_id) VALUES (?, ?)",
+            )
+            .bind(group_id)
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        }
         Ok(())
     }
 
@@ -554,6 +678,17 @@ impl ArticleRepository {
                 .await?;
             order.push(option_group_id);
         }
+        Self::apply_group_order(tx, group_id, &order).await
+    }
+
+    /// Puts the options of every variant in the group into the given order
+    /// of option groups and rebuilds their names. A group a variant has
+    /// beyond these keeps its place after them.
+    async fn apply_group_order(
+        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
+        group_id: i64,
+        order: &[i64],
+    ) -> Result<(), AppError> {
         let rows = sqlx::query_as::<_, ArticleOptionRow>(&format!(
             "{OPTION_ROWS}
              JOIN article ON article.id = article_option_value.article_id
@@ -576,7 +711,7 @@ impl ArticleRepository {
         Self::refresh_variant_names(tx, group_id).await
     }
 
-    /// Rebuilds the stored names of all variants in the group from its base
+    /// Rebuilds the stored names of all articles in the group from its base
     /// name and their options.
     async fn refresh_variant_names(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
@@ -605,6 +740,17 @@ impl ArticleRepository {
             .execute(&mut **tx)
             .await?;
         }
+        // The base article is named like the product.
+        sqlx::query(
+            "UPDATE article SET name = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE variant_group_id = ? AND name != ?
+               AND NOT EXISTS (SELECT 1 FROM article_option_value WHERE article_option_value.article_id = article.id)",
+        )
+        .bind(&base_name)
+        .bind(group_id)
+        .bind(&base_name)
+        .execute(&mut **tx)
+        .await?;
         Ok(())
     }
 

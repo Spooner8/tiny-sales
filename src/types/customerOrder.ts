@@ -37,6 +37,8 @@ export interface CustomerOrderItem {
   unitPriceCents: number;
   /** Extra information for this line only. */
   note: string | null;
+  /** The values picked for an ordered base article, e.g. "Grün / M"; articleName includes them. */
+  options: string | null;
 }
 
 export interface CustomerOrder {
@@ -69,6 +71,8 @@ export interface SaveCustomerOrderItem {
   quantity: number;
   discount: LineDiscount | null;
   note: string | null;
+  /** For a new line of a product's base article: one offered value per option group of the product. */
+  optionValueIds: number[];
 }
 
 export interface SaveCustomerOrder {

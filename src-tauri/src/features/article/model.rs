@@ -55,11 +55,17 @@ pub struct Article {
     pub variant_group_id: Option<i64>,
     /// The group's name without options; `name` is this plus the option values.
     pub variant_base_name: Option<String>,
-    /// Number of the group's first article, the one the variants were made
-    /// from ("Stammartikel").
+    /// Number of the product's "Stammartikel": its base article without
+    /// options, or else its first article, the one the variants were made from.
     pub variant_origin_code: Option<String>,
     /// In display order; empty unless the article is a variant.
     pub options: Vec<ArticleOption>,
+    /// Whether the product's base article can be ordered; false for an
+    /// article on its own.
+    pub base_orderable: bool,
+    /// The values the product's base article can be ordered in, by option
+    /// group and in the group's order.
+    pub base_offered_options: Vec<ArticleOption>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -104,8 +110,49 @@ pub struct UpdateArticle {
     pub discount_percent: f64,
     pub component_links: Vec<NewArticleComponentLink>,
     /// The article's option values in display order, at most one per option
-    /// group. None at all takes the article out of its variant group.
+    /// group. None at all makes a variant the base article of its product.
     pub option_value_ids: Vec<i64>,
+    /// Takes the article out of its variant group; it keeps no options.
+    #[serde(default)]
+    pub leave_variant_group: bool,
+    /// For a base article: whether it can be ordered, and in which values
+    /// of the product's option groups.
+    #[serde(default)]
+    pub base_orderable: bool,
+    #[serde(default)]
+    pub base_offered_value_ids: Vec<i64>,
+    /// For a base article: variants of its product taken off (inactive,
+    /// kept for the history) or taken up again.
+    #[serde(default)]
+    pub variant_states: Vec<VariantState>,
+    /// For a base article: the product's option groups in their new order,
+    /// each once; none leaves them as they are. A group new to the product
+    /// comes with the value all its variants get (no variants are added).
+    #[serde(default)]
+    pub product_option_groups: Vec<ProductOptionGroup>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductOptionGroup {
+    pub option_group_id: i64,
+    /// Only for a group new to the product.
+    pub value_id: Option<i64>,
+}
+
+/// How a base article changes its product's option groups: the values of
+/// new groups, given to every variant, and the order of all groups.
+#[derive(Debug, Default)]
+pub struct ProductRestructure {
+    pub new_option_value_ids: Vec<i64>,
+    pub group_order: Vec<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VariantState {
+    pub article_id: i64,
+    pub active: bool,
 }
 
 /// Creates further variants of an article in one go. Everything that isn't
@@ -116,8 +163,8 @@ pub struct NewArticleVariants {
     pub source_article_id: i64,
     /// Name without options, shared by all variants.
     pub base_name: String,
-    /// The source's own option values; their option groups apply to every
-    /// new variant, in this order.
+    /// The source's own option values, as they stay; none makes it (or
+    /// keeps it) the product's base article without options.
     pub source_option_value_ids: Vec<i64>,
     pub variants: Vec<NewArticleVariant>,
 }
@@ -125,8 +172,8 @@ pub struct NewArticleVariants {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewArticleVariant {
-    /// One value per source option, of the same option group and in the
-    /// same order.
+    /// One value per option group of the product, in its order; none is
+    /// the product's base article.
     pub option_value_ids: Vec<i64>,
     pub internal_number: Option<String>,
     pub price_cents: i64,
@@ -157,5 +204,14 @@ pub enum VariantTarget {
 pub struct VariantAssignment {
     pub target: VariantTarget,
     pub base_name: String,
+    pub option_value_ids: Vec<i64>,
+    /// For the product's base article: whether it can be ordered, and in
+    /// which values.
+    pub base_offer: Option<BaseOffer>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct BaseOffer {
+    pub orderable: bool,
     pub option_value_ids: Vec<i64>,
 }
