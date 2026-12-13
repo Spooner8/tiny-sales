@@ -6,8 +6,8 @@ use crate::error::AppError;
 
 use super::client::{self, RemoteLink, RemoteSlot};
 use super::hub::hub;
-use super::model::{ComputerCode, RemoteStatus, SharingStatus, DEFAULT_PORT, MAIN_TILL_ID};
-use super::{network, remote_link, share_open_sale, sharing};
+use super::model::{ComputerCode, DisplayPairing, RemoteStatus, SharingStatus, DEFAULT_PORT, MAIN_TILL_ID};
+use super::{display, network, remote_link, share_open_sale, sharing};
 
 // ----- This computer as the main till -----
 
@@ -85,6 +85,22 @@ pub async fn announce_change(
         hub(&app).announce_change();
     }
     Ok(())
+}
+
+// ----- Customer display of this till -----
+
+/// A one-time link connecting a customer display to this till. On a computer
+/// connected to a main till, the frontend sends this to the main till, which
+/// binds the display to that computer instead (see server.rs).
+#[tauri::command]
+pub async fn customer_display_pairing(app: AppHandle) -> Result<DisplayPairing, AppError> {
+    display::pairing(&app, MAIN_TILL_ID).await
+}
+
+/// What this till shows its customer now (described by the frontend).
+#[tauri::command]
+pub async fn publish_customer_display(app: AppHandle, display: Value) -> Result<(), AppError> {
+    display::publish(&app, MAIN_TILL_ID, display)
 }
 
 // ----- This computer connected to a main till -----

@@ -127,6 +127,11 @@ offered! {
     invoice::get_invoice_reminder(id);
 }
 
+/// Commands about the calling computer's own till, which the server handles
+/// itself as it knows which computer calls (see `computer_rpc` in server.rs).
+#[cfg_attr(not(test), allow(dead_code))]
+pub const HANDLED_BY_SERVER: &[&str] = &["customer_display_pairing", "publish_customer_display"];
+
 /// Runs `command` for a connected computer. Besides the offered commands, the
 /// PDFs of invoices and reminders can be checked, stored and fetched: they
 /// are printed and opened where the user is, but stored with the data.
@@ -253,14 +258,19 @@ mod tests {
             .collect();
         assert!(commands.len() > 50, "{commands:?}");
         for command in &commands {
-            let places = [OFFERED.contains(command), local.contains(command), main_only.contains(command)];
+            let places = [
+                OFFERED.contains(command),
+                HANDLED_BY_SERVER.contains(command),
+                local.contains(command),
+                main_only.contains(command),
+            ];
             assert_eq!(
                 places.iter().filter(|&&found| found).count(),
                 1,
-                "{command}: list it once, in OFFERED (rpc.rs) or LOCAL_COMMANDS or MAIN_ONLY_COMMANDS (client.ts)"
+                "{command}: list it once, in OFFERED or HANDLED_BY_SERVER (rpc.rs) or LOCAL_COMMANDS or MAIN_ONLY_COMMANDS (client.ts)"
             );
         }
-        for listed in OFFERED.iter().chain(&local).chain(&main_only) {
+        for listed in OFFERED.iter().chain(HANDLED_BY_SERVER).chain(&local).chain(&main_only) {
             assert!(commands.contains(listed), "{listed} is listed but not a command");
         }
     }

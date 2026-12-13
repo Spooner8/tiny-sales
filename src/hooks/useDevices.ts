@@ -24,6 +24,8 @@ import {
   getRequestedOpenSaleId,
   subscribeReceivedSales,
 } from "../lib/receivedSales";
+import { IDLE_DISPLAY } from "../types/customerDisplay";
+import type { CustomerDisplayState } from "../types/customerDisplay";
 import type { ReceivedOpenSale, RemoteStatus, SharingStatus } from "../types/devices";
 import type { OpenSale } from "../types/openSale";
 
@@ -175,4 +177,32 @@ export function useDeviceEvents() {
       for (const unlisten of unlisteners) void unlisten.then((stop) => stop());
     };
   }, [queryClient]);
+}
+
+/** A new one-time link for a customer display of this till. */
+export function useCustomerDisplayPairing() {
+  return useMutation({ mutationFn: () => devicesApi.customerDisplayPairing() });
+}
+
+/** Changes in quick succession (typing, scanning) are sent as one. */
+const DISPLAY_DELAY_MS = 150;
+
+/**
+ * Shows `state` on the customer displays of this till, whenever it changes,
+ * and the welcome again when the page using it is left.
+ */
+export function useCustomerDisplay(state: CustomerDisplayState) {
+  const key = JSON.stringify(state);
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      devicesApi.publishCustomerDisplay(JSON.parse(key) as CustomerDisplayState).catch(() => undefined);
+    }, DISPLAY_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [key]);
+  useEffect(
+    () => () => {
+      devicesApi.publishCustomerDisplay(IDLE_DISPLAY).catch(() => undefined);
+    },
+    [],
+  );
 }

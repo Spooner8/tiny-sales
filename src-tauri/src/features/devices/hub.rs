@@ -2,7 +2,7 @@
 //! devices, the codes to connect, and the events for connected computers.
 //! (The link of a computer connected to a main till is `client::RemoteSlot`.)
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,8 +13,8 @@ use crate::config;
 use crate::error::AppError;
 
 use super::model::{
-    ClosedOpenSale, ComputerCode, DeviceEvent, DeviceKind, OpenSaleSnapshot, EventBatch, PairedDevice, SequencedEvent, SharingConfig,
-    COMPUTER_CODE_SECONDS, MAIN_TILL_ID,
+    ClosedOpenSale, ComputerCode, DeviceEvent, DeviceKind, DisplayUpdate, EventBatch, OpenSaleSnapshot, PairedDevice,
+    SequencedEvent, SharingConfig, COMPUTER_CODE_SECONDS, MAIN_TILL_ID,
 };
 use super::server::RunningServer;
 
@@ -67,6 +67,16 @@ struct HubState {
     computer_code: Option<ComputerCode>,
     failed_pairings: VecDeque<u64>,
     events: VecDeque<SequencedEvent>,
+    /// Codes to connect a customer display, each to the till that asked for it.
+    display_codes: Vec<DisplayCode>,
+    /// What each till shows its customer now, with the number of its change.
+    displays: HashMap<String, DisplayUpdate>,
+}
+
+struct DisplayCode {
+    secret: String,
+    till_id: String,
+    expires_at: u64,
 }
 
 pub struct DeviceHub {
@@ -76,6 +86,8 @@ pub struct DeviceHub {
     epoch: String,
     /// Number of the latest event; connected computers wait for it to change.
     seq: watch::Sender<u64>,
+    /// Counts every change of a till's display state; displays wait for it.
+    display_seq: watch::Sender<u64>,
     pub(super) server: tokio::sync::Mutex<Option<RunningServer>>,
     pub(super) server_error: Mutex<Option<String>>,
 }
@@ -89,9 +101,12 @@ impl DeviceHub {
                 computer_code: None,
                 failed_pairings: VecDeque::new(),
                 events: VecDeque::new(),
+                display_codes: Vec::new(),
+                displays: HashMap::new(),
             }),
             epoch: random_token(1),
             seq: watch::channel(0).0,
+            display_seq: watch::channel(0).0,
             server: tokio::sync::Mutex::new(None),
             server_error: Mutex::new(None),
         }
@@ -140,6 +155,7 @@ impl DeviceHub {
             state.sharing.devices.clear();
             state.sharing.phone_secret = random_token(1);
             state.computer_code = None;
+            state.display_codes.clear();
         }
     }
 
@@ -192,11 +208,12 @@ impl DeviceHub {
         Ok(())
     }
 
-    fn add_device(state: &mut HubState, kind: DeviceKind, name: &str) -> PairedDevice {
+    fn add_device(state: &mut HubState, kind: DeviceKind, name: &str, till_id: Option<String>) -> PairedDevice {
         let now = now();
         let fallback = match kind {
             DeviceKind::Phone => "Handy",
             DeviceKind::Computer => "Computer",
+            DeviceKind::Display => "Kundendisplay",
         };
         let name: String = name.trim().chars().take(40).collect();
         let device = PairedDevice {
@@ -206,6 +223,7 @@ impl DeviceHub {
             token: random_token(2),
             paired_at: now,
             last_active_at: now,
+            till_id,
         };
         state.sharing.devices.push(device.clone());
         device
@@ -219,7 +237,7 @@ impl DeviceHub {
             state.failed_pairings.push_back(now());
             return Err(PairingError::Invalid);
         }
-        Ok(Self::add_device(&mut state, DeviceKind::Phone, name))
+        Ok(Self::add_device(&mut state, DeviceKind::Phone, name, None))
     }
 
     /// Connects a computer with the code shown here; each code works once.
@@ -234,7 +252,70 @@ impl DeviceHub {
             return Err(PairingError::Invalid);
         }
         state.computer_code = None;
-        Ok(Self::add_device(&mut state, DeviceKind::Computer, name))
+        Ok(Self::add_device(&mut state, DeviceKind::Computer, name, None))
+    }
+
+    /// A code for one customer display of the till `till_id`, valid for a few minutes.
+    pub fn new_display_code(&self, till_id: &str) -> (String, u64) {
+        let now = now();
+        let secret = random_token(1);
+        let expires_at = now + COMPUTER_CODE_SECONDS;
+        let mut state = self.lock();
+        state.display_codes.retain(|code| code.expires_at > now);
+        state.display_codes.push(DisplayCode { secret: secret.clone(), till_id: till_id.to_string(), expires_at });
+        (secret, expires_at)
+    }
+
+    /// Connects a customer display with a code; it belongs to the till that
+    /// asked for the code from then on, and each code works once.
+    pub fn pair_display(&self, secret: &str, name: &str) -> Result<PairedDevice, PairingError> {
+        let now = now();
+        let mut state = self.lock();
+        Self::check_attempts(&mut state)?;
+        state.display_codes.retain(|code| code.expires_at > now);
+        let position = state.display_codes.iter().position(|code| code.secret == secret);
+        let (Some(position), true) = (position, state.sharing.enabled) else {
+            state.failed_pairings.push_back(now);
+            return Err(PairingError::Invalid);
+        };
+        let code = state.display_codes.remove(position);
+        Ok(Self::add_device(&mut state, DeviceKind::Display, name, Some(code.till_id)))
+    }
+
+    /// What the till `till_id` shows its customer now; displays waiting for it hear of it.
+    pub fn set_display_state(&self, till_id: &str, display: serde_json::Value) {
+        let changed = {
+            let mut state = self.lock();
+            let current = state.displays.get(till_id);
+            if current.is_some_and(|current| current.state == display) {
+                false
+            } else {
+                let version = current.map_or(1, |current| current.version + 1);
+                state.displays.insert(till_id.to_string(), DisplayUpdate { version, state: display });
+                true
+            }
+        };
+        if changed {
+            self.display_seq.send_modify(|seq| *seq += 1);
+        }
+    }
+
+    /// What the till `till_id` shows now; nothing (version 0) before it said anything.
+    pub fn display_state(&self, till_id: &str) -> DisplayUpdate {
+        self.lock()
+            .displays
+            .get(till_id)
+            .cloned()
+            .unwrap_or(DisplayUpdate { version: 0, state: serde_json::Value::Null })
+    }
+
+    pub fn subscribe_displays(&self) -> watch::Receiver<u64> {
+        self.display_seq.subscribe()
+    }
+
+    /// The name of a connected device, e.g. the computer a display belongs to.
+    pub fn device_name(&self, id: &str) -> Option<String> {
+        self.lock().sharing.devices.iter().find(|device| device.id == id).map(|device| device.name.clone())
     }
 
     pub fn new_computer_code(&self) -> ComputerCode {
@@ -248,11 +329,16 @@ impl DeviceHub {
         self.lock().sharing.phone_secret = random_token(1);
     }
 
-    /// True if the device was connected.
+    /// True if the device was connected. The customer displays of a
+    /// computer go with it: they belong to its till only.
     pub fn disconnect(&self, device_id: &str) -> bool {
         let mut state = self.lock();
         let before = state.sharing.devices.len();
-        state.sharing.devices.retain(|device| device.id != device_id);
+        state
+            .sharing
+            .devices
+            .retain(|device| device.id != device_id && device.till_id.as_deref() != Some(device_id));
+        state.display_codes.retain(|code| code.till_id != device_id);
         before != state.sharing.devices.len()
     }
 
@@ -389,6 +475,32 @@ mod tests {
         // Even the right code is refused after too many wrong ones.
         let code = hub.new_computer_code();
         assert_eq!(hub.pair_computer(&code.code, "x").unwrap_err(), PairingError::TooManyAttempts);
+    }
+
+    #[test]
+    fn a_display_belongs_to_the_till_that_asked_for_its_code() {
+        let hub = enabled_hub();
+        let code = hub.new_computer_code();
+        let computer = hub.pair_computer(&code.code, "Kasse 2").unwrap();
+
+        let (secret, _) = hub.new_display_code(&computer.id);
+        let display = hub.pair_display(&secret, "").unwrap();
+        assert_eq!((display.name.as_str(), display.till_id.as_deref()), ("Kundendisplay", Some(computer.id.as_str())));
+        assert_eq!(display.expires_at(), None);
+        // Each code once.
+        assert_eq!(hub.pair_display(&secret, "x").unwrap_err(), PairingError::Invalid);
+
+        // Each till its own state; the same again is no change.
+        hub.set_display_state(&computer.id, serde_json::json!({ "kind": "idle" }));
+        hub.set_display_state(&computer.id, serde_json::json!({ "kind": "idle" }));
+        hub.set_display_state(MAIN_TILL_ID, serde_json::json!({ "kind": "sale" }));
+        assert_eq!(hub.display_state(&computer.id).version, 1);
+        assert_eq!(hub.display_state(MAIN_TILL_ID).state["kind"], "sale");
+        assert_eq!(hub.display_state("unknown").version, 0);
+
+        // The till's displays go with it.
+        assert!(hub.disconnect(&computer.id));
+        assert!(hub.authenticate(&display.token, DeviceKind::Display).is_none());
     }
 
     #[test]

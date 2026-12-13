@@ -1,5 +1,5 @@
 import { formatArticleCode } from "../../../lib/articleCode";
-import { formatChf } from "../../../lib/money/change";
+import { formatChf, formatItemPrice } from "../../../lib/money/change";
 
 /** A line of an invoice or an order confirmation. */
 export interface DocumentItem {
@@ -59,8 +59,8 @@ export function DocumentItemsTable({ items, rowIndexes, measuring }: DocumentIte
                 {item.discountNote && <span className="invoice-item-detail">{item.discountNote}</span>}
               </td>
               <td className="invoice-num">{item.quantity}</td>
-              <td className="invoice-num">{formatChf(item.unitPriceCents)}</td>
-              <td className="invoice-num">{formatChf(item.amountCents)}</td>
+              <td className="invoice-num">{formatItemPrice(item.unitPriceCents)}</td>
+              <td className="invoice-num">{formatItemPrice(item.amountCents)}</td>
             </tr>
           );
         })}

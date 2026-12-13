@@ -2,11 +2,12 @@ import type { OpenSale } from "./openSale";
 
 // Mirrors of src-tauri/src/features/devices/model.rs. Times are Unix seconds.
 
-export type DeviceKind = "phone" | "computer";
+export type DeviceKind = "phone" | "computer" | "display";
 
 export const DEVICE_KIND_LABELS: Record<DeviceKind, string> = {
   phone: "Handy",
   computer: "Computer",
+  display: "Kundendisplay",
 };
 
 export interface NetworkAddress {
@@ -28,8 +29,16 @@ export interface DeviceInfo {
   name: string;
   pairedAt: number;
   lastActiveAt: number;
-  /** Null for a computer: it stays until disconnected. */
+  /** Null for a computer or display: it stays until disconnected. */
   expiresAt: number | null;
+  /** For a customer display: the name of its till. */
+  tillName: string | null;
+}
+
+/** A one-time link connecting a customer display to the till that asked for it. */
+export interface DisplayPairing {
+  links: { adapter: string; ip: string; url: string }[];
+  expiresAt: number;
 }
 
 /** This computer as the main till. */

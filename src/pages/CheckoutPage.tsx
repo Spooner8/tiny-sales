@@ -11,6 +11,7 @@ import { ArticlePicker } from "../components/organisms/ArticlePicker";
 import { Cart } from "../components/organisms/Cart";
 import type { CartLine } from "../components/organisms/Cart";
 import { PaymentPanel } from "../components/organisms/PaymentPanel";
+import { CustomerDisplayDialog } from "../components/organisms/CustomerDisplayDialog";
 import { PhoneConnectDialog } from "../components/organisms/PhoneConnectDialog";
 import type { PaymentConfirmDetails } from "../components/organisms/PaymentPanel";
 import { Receipt } from "../components/templates/Receipt";
@@ -18,7 +19,7 @@ import { useArticlesQuery } from "../hooks/useArticles";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { useCompanyProfileQuery } from "../hooks/useCompanyProfile";
 import { useCustomerOrdersQuery } from "../hooks/useCustomerOrders";
-import { useRequestedOpenSaleId } from "../hooks/useDevices";
+import { useCustomerDisplay, useRequestedOpenSaleId } from "../hooks/useDevices";
 import {
   getRememberedOpenSaleId,
   useActiveOpenSaleId,
@@ -43,6 +44,8 @@ import {
 import type { DiscountableLine, LineDiscountDraft } from "../lib/money/discount";
 import { isBlankOpenSale, isClosedElsewhere, isOwnOpenSale, openSaleTitle, reservedQuantities } from "../lib/openSales";
 import { addInfoNotice, clearRequestedOpenSale } from "../lib/receivedSales";
+import { doneDisplay, saleDisplay } from "../lib/customerDisplay";
+import { IDLE_DISPLAY } from "../types/customerDisplay";
 import type { Article } from "../types/article";
 import { customerLabel } from "../types/customer";
 import { formatOrderNumber, ORDER_STATUS_LABELS } from "../types/customerOrder";
@@ -79,9 +82,12 @@ export function CheckoutPage() {
   const receiptPreview = useReceiptPreviewQuery(completedSale);
   // The payment is being confirmed: the cart stays as it is until booked or back.
   const [reviewing, setReviewing] = useState(false);
+  // What is being confirmed, for the customer display.
+  const [reviewDetails, setReviewDetails] = useState<PaymentConfirmDetails | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
   const [pickingOrder, setPickingOrder] = useState(false);
   const [connectingPhone, setConnectingPhone] = useState(false);
+  const [connectingDisplay, setConnectingDisplay] = useState(false);
   const requestedSaleId = useRequestedOpenSaleId();
   const navigate = useNavigate();
   const { data: orders } = useCustomerOrdersQuery();
@@ -147,6 +153,30 @@ export function CheckoutPage() {
       totalCents: subtotalCents - saleDiscountCents(saleLines, discount),
     };
   });
+
+  // The customer display of this till: the booked sale, the active tab, or a welcome.
+  const activeDiscountableLines = toDiscountableLines(lines);
+  const activeSubtotalCents = activeDiscountableLines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  const activeDiscount = activeSale ? parseSaleDiscount(activeSale.discount, activeSubtotalCents).discount : null;
+  useCustomerDisplay(
+    completedSale
+      ? doneDisplay(completedSale.sale)
+      : activeSale && lines.length > 0
+        ? saleDisplay(
+            lines.map((line) => ({
+              name: line.article.name,
+              quantity: line.quantity,
+              unitPriceCents: line.unitPriceCents,
+              listPriceCents: line.article.totalPriceCents,
+            })),
+            activeDiscount,
+            saleDiscountCents(activeDiscountableLines, activeDiscount),
+            reviewing && reviewDetails
+              ? { method: reviewDetails.paymentMethod, givenCents: reviewDetails.cashGivenCents }
+              : null,
+          )
+        : IDLE_DISPLAY,
+  );
 
   function changeActiveSale(change: (sale: OpenSale) => OpenSale) {
     if (!activeSale || locked) return;
@@ -404,6 +434,9 @@ export function CheckoutPage() {
             <Button type="button" variant="secondary" onClick={() => setConnectingPhone(true)}>
               Handy verbinden
             </Button>
+            <Button type="button" variant="secondary" onClick={() => setConnectingDisplay(true)}>
+              Kundendisplay
+            </Button>
             <Button type="button" variant="secondary" onClick={() => setPickingOrder(true)}>
               Auftrag abrechnen{ordersToCheckOut.length > 0 ? ` (${ordersToCheckOut.length})` : ""}
             </Button>
@@ -412,6 +445,7 @@ export function CheckoutPage() {
       />
       {orderPicker}
       <PhoneConnectDialog open={connectingPhone} onClose={() => setConnectingPhone(false)} />
+      <CustomerDisplayDialog open={connectingDisplay} onClose={() => setConnectingDisplay(false)} />
       {receiptPrinter.drawerError && <p className="field-error">{receiptPrinter.drawerError}</p>}
 
       {(isLoading || !openSales) && <p>Wird geladen...</p>}
@@ -458,6 +492,7 @@ export function CheckoutPage() {
               onConfirm={handleConfirm}
               onReviewChange={(details) => {
                 setReviewing(details !== null);
+                setReviewDetails(details);
                 createSale.reset();
                 if (details) receiptPrinter.onPaymentReview(details.paymentMethod);
               }}
