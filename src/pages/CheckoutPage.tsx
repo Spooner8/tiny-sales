@@ -45,7 +45,7 @@ import { isBlankOpenSale, isClosedElsewhere, isOwnOpenSale, openSaleTitle, reser
 import { addInfoNotice, clearRequestedOpenSale } from "../lib/receivedSales";
 import type { Article } from "../types/article";
 import { customerLabel } from "../types/customer";
-import { ORDER_STATUS_LABELS } from "../types/customerOrder";
+import { formatOrderNumber, ORDER_STATUS_LABELS } from "../types/customerOrder";
 import type { OpenSale } from "../types/openSale";
 import { paidAtCheckout } from "../types/sale";
 import type { SaleWithItems } from "../types/sale";
@@ -375,7 +375,7 @@ export function CheckoutPage() {
           {ordersToCheckOut.map((order) => (
             <li key={order.id} className="article-picker-result">
               <span>
-                Auftrag {order.id} · {customerLabel(order.customerName, order.customerCompany)}
+                Auftrag {formatOrderNumber(order.id)} · {customerLabel(order.customerName, order.customerCompany)}
                 <span className="article-picker-stock muted">
                   {ORDER_STATUS_LABELS[order.status]} · {formatChf(order.totalCents)} CHF
                 </span>

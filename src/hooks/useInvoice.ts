@@ -37,6 +37,23 @@ export function useSetInvoicePaidOn() {
   });
 }
 
+/** Withdraws an unpaid invoice: its order is open again, its sale no longer counts, the stock is back. */
+export function useCancelInvoice() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => invoiceApi.cancel(id),
+    onSuccess: (_orderId, id) => {
+      queryClient.invalidateQueries({ queryKey: [INVOICE_KEY, id] });
+      queryClient.invalidateQueries({ queryKey: INVOICES_KEY });
+      queryClient.invalidateQueries({ queryKey: ["sales"] });
+      queryClient.invalidateQueries({ queryKey: ["sale"] });
+      queryClient.invalidateQueries({ queryKey: ["customerOrders"] });
+      queryClient.invalidateQueries({ queryKey: ["articles"] });
+      queryClient.invalidateQueries({ queryKey: ["statistics"] });
+    },
+  });
+}
+
 export function useCreateInvoiceReminder() {
   const queryClient = useQueryClient();
   return useMutation({

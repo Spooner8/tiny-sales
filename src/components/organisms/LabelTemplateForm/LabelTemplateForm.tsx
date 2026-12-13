@@ -5,6 +5,7 @@ import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
 import { Select } from "../../atoms/Select";
 import { FormField } from "../../molecules/FormField";
+import { MillimetreInput } from "../../molecules/MillimetreInput";
 import { Checkbox } from "../../ui/checkbox";
 import { LabelPagePreview } from "../LabelPagePreview";
 import { parseNumericInput } from "../../../lib/utils";
@@ -103,57 +104,45 @@ export function LabelTemplateForm({ initial, submitting, errorMessage, onSubmit,
           />
         </FormField>
         <FormField label="Etikettenbreite (mm)" htmlFor="label-template-width">
-          <Input
+          <MillimetreInput
             id="label-template-width"
-            type="text"
-            inputMode="decimal"
             value={labelWidthMm}
-            onChange={(e) => setLabelWidthMm(parseNumericInput(e.target.value, labelWidthMm))}
+            onChange={(value) => setLabelWidthMm(value)}
           />
         </FormField>
         <FormField label="Etikettenhöhe (mm)" htmlFor="label-template-height">
-          <Input
+          <MillimetreInput
             id="label-template-height"
-            type="text"
-            inputMode="decimal"
             value={labelHeightMm}
-            onChange={(e) => setLabelHeightMm(parseNumericInput(e.target.value, labelHeightMm))}
+            onChange={(value) => setLabelHeightMm(value)}
           />
         </FormField>
         <FormField label="Abstand horizontal (mm)" htmlFor="label-template-gap-x">
-          <Input
+          <MillimetreInput
             id="label-template-gap-x"
-            type="text"
-            inputMode="decimal"
             value={gapXMm}
-            onChange={(e) => setGapXMm(parseNumericInput(e.target.value, gapXMm))}
+            onChange={(value) => setGapXMm(value)}
           />
         </FormField>
         <FormField label="Abstand vertikal (mm)" htmlFor="label-template-gap-y">
-          <Input
+          <MillimetreInput
             id="label-template-gap-y"
-            type="text"
-            inputMode="decimal"
             value={gapYMm}
-            onChange={(e) => setGapYMm(parseNumericInput(e.target.value, gapYMm))}
+            onChange={(value) => setGapYMm(value)}
           />
         </FormField>
         <FormField label="Seitenrand links/rechts (mm)" htmlFor="label-template-margin-x">
-          <Input
+          <MillimetreInput
             id="label-template-margin-x"
-            type="text"
-            inputMode="decimal"
             value={marginXMm}
-            onChange={(e) => setMarginXMm(parseNumericInput(e.target.value, marginXMm))}
+            onChange={(value) => setMarginXMm(value)}
           />
         </FormField>
         <FormField label="Seitenrand oben/unten (mm)" htmlFor="label-template-margin-y">
-          <Input
+          <MillimetreInput
             id="label-template-margin-y"
-            type="text"
-            inputMode="decimal"
             value={marginYMm}
-            onChange={(e) => setMarginYMm(parseNumericInput(e.target.value, marginYMm))}
+            onChange={(value) => setMarginYMm(value)}
           />
         </FormField>
       </div>

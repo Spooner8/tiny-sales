@@ -8,7 +8,7 @@ import { FilterableTable } from "../FilterableTable";
 import { formatDate } from "../../../lib/customerOrders";
 import { formatChf } from "../../../lib/money/change";
 import { customerLabel } from "../../../types/customer";
-import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "../../../types/customerOrder";
+import { formatOrderNumber, ORDER_STATUS_LABELS, ORDER_STATUSES } from "../../../types/customerOrder";
 import type { CustomerOrder, OrderStatus } from "../../../types/customerOrder";
 import { formatInvoiceNumber } from "../../../types/invoice";
 import { formatReceiptNumber, PAYMENT_METHOD_LABELS } from "../../../types/sale";
@@ -38,7 +38,7 @@ const STATUS_OPTIONS = ORDER_STATUSES.map((s) => ({ value: s, label: ORDER_STATU
 
 export function CustomerOrderTable({ orders, onOpen, onChangeStatus, toolbar }: CustomerOrderTableProps) {
   const columns = [
-    columnHelper.accessor((o) => String(o.id), {
+    columnHelper.accessor((o) => formatOrderNumber(o.id), {
       id: "number",
       header: "Nr.",
       meta: { searchable: true },

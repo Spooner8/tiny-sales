@@ -18,6 +18,11 @@ export interface LabelPagePreviewProps {
  * page view and the print output: free and already-used positions are only
  * marked on screen, the page frame and status are hidden when printing.
  */
+/** 38.5 as "38.5", 40 as "40": sizes are entered to a tenth of a millimetre. */
+function mm(value: number): string {
+  return (Math.round(value * 10) / 10).toLocaleString("de-CH", { maximumFractionDigits: 1 });
+}
+
 export function LabelPagePreview({ config, pages }: LabelPagePreviewProps) {
   const page = pageSizeMm(config);
   const needed = gridSizeMm(config);
@@ -34,7 +39,7 @@ export function LabelPagePreview({ config, pages }: LabelPagePreviewProps) {
   return (
     <div className="label-page-preview">
       <p className={`no-print ${fits ? "label-page-preview-status-ok" : "label-page-preview-status-warn"}`}>
-        Benötigt {Math.round(needed.width)}×{Math.round(needed.height)} mm auf {config.paperSize} {PAPER_ORIENTATION_LABELS[config.orientation]} (
+        Benötigt {mm(needed.width)}×{mm(needed.height)} mm auf {config.paperSize} {PAPER_ORIENTATION_LABELS[config.orientation]} (
         {page.width}×{page.height} mm){" "}
         {fits ? "— passt auf die Seite." : "— passt NICHT auf die Seite!"}
       </p>
@@ -67,9 +72,10 @@ export function LabelPagePreview({ config, pages }: LabelPagePreviewProps) {
               ) : (
                 <div key={cellIndex} className="label-cell">
                   <QRCodeSVG value={cell.code} size={256} marginSize={1} className="label-cell-qr" />
-                  <div className="label-cell-text">
+                  <div className={cell.internalNumber ? "label-cell-text label-cell-text-internal" : "label-cell-text"}>
                     <div className="label-cell-name">{cell.name}</div>
                     <div className="label-cell-code">{formatArticleCode(cell.code)}</div>
+                    {cell.internalNumber && <div className="label-cell-internal">Int-Nr. {cell.internalNumber}</div>}
                     <div className="label-cell-price">{formatChf(cell.totalPriceCents)} CHF</div>
                   </div>
                 </div>

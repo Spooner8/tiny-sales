@@ -37,7 +37,7 @@ impl InvoiceService {
         let sale = SaleRepository::find_with_items(pool, invoice.sale_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("Verkauf {} nicht gefunden", invoice.sale_id)))?;
-        let (order_id, customer_id) = InvoiceRepository::order_of_sale(pool, invoice.sale_id)
+        let (order_id, customer_id, order_note) = InvoiceRepository::parties(pool, id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("Auftrag zu Rechnung {} nicht gefunden", invoice_number(id))))?;
         let customer = CustomerRepository::find_by_id(pool, customer_id)
@@ -53,7 +53,7 @@ impl InvoiceService {
             Ok(payment) => (Some(payment), None),
             Err(err) => (None, Some(err.to_string())),
         };
-        Ok(InvoiceDetail { invoice, overview, reminders, order_id, customer, sale, payment, payment_error })
+        Ok(InvoiceDetail { invoice, overview, reminders, order_id, order_note, customer, sale, payment, payment_error })
     }
 
     pub async fn list_overview(pool: &SqlitePool) -> Result<Vec<InvoiceOverview>, AppError> {
@@ -85,6 +85,9 @@ impl InvoiceService {
             }
             InvoiceStatus::Open => {
                 return Err(AppError::Validation(format!("Rechnung {} ist noch nicht überfällig", invoice_number(invoice_id))));
+            }
+            InvoiceStatus::Cancelled => {
+                return Err(AppError::Validation(format!("Rechnung {} ist storniert", invoice_number(invoice_id))));
             }
             InvoiceStatus::Overdue => {}
         }
@@ -121,7 +124,7 @@ impl InvoiceService {
         let invoice = InvoiceRepository::find(pool, invoice_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("Rechnung {} nicht gefunden", invoice_number(invoice_id))))?;
-        let (_, customer_id) = InvoiceRepository::order_of_sale(pool, invoice.sale_id)
+        let (_, customer_id, _) = InvoiceRepository::parties(pool, invoice.id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("Auftrag zu Rechnung {} nicht gefunden", invoice_number(invoice_id))))?;
         let customer = CustomerRepository::find_by_id(pool, customer_id)
@@ -204,7 +207,43 @@ impl InvoiceService {
     }
 
     /// `paid_on` as "YYYY-MM-DD", or None to mark the invoice as open again.
+    /// Withdraws an unpaid invoice that wasn't reminded and has no returns,
+    /// e.g. to be paid in cash after all. Returns the order, open again.
+    pub async fn cancel(pool: &SqlitePool, id: i64) -> Result<i64, AppError> {
+        let overview = Self::find_overview(pool, id).await?;
+        let number = invoice_number(id);
+        match overview.status {
+            InvoiceStatus::Cancelled => {
+                return Err(AppError::Validation(format!("Rechnung {number} ist bereits storniert")));
+            }
+            InvoiceStatus::Paid => {
+                return Err(AppError::Validation(format!(
+                    "Rechnung {number} ist bezahlt und kann nicht mehr zurückgezogen werden"
+                )));
+            }
+            _ => {}
+        }
+        if overview.reminder_level > 0 {
+            return Err(AppError::Validation(format!(
+                "Für Rechnung {number} wurde bereits gemahnt; sie kann nicht mehr zurückgezogen werden"
+            )));
+        }
+        if overview.refunded_cents > 0 {
+            return Err(AppError::Validation(format!(
+                "Zu Rechnung {number} gibt es Retouren; sie kann nicht mehr zurückgezogen werden"
+            )));
+        }
+        let (order_id, customer_id, _) = InvoiceRepository::parties(pool, id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Auftrag zu Rechnung {number} nicht gefunden")))?;
+        InvoiceRepository::cancel(pool, id, overview.sale_id, order_id, customer_id).await?;
+        Ok(order_id)
+    }
+
     pub async fn set_paid_on(pool: &SqlitePool, id: i64, paid_on: Option<String>) -> Result<(), AppError> {
+        if paid_on.is_some() && Self::find_overview(pool, id).await?.status == InvoiceStatus::Cancelled {
+            return Err(AppError::Validation(format!("Rechnung {} ist storniert", invoice_number(id))));
+        }
         if let Some(date) = &paid_on {
             let valid = date.len() == 10
                 && date.char_indices().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() });
@@ -308,7 +347,9 @@ fn reminder_label(level: i64) -> &'static str {
 
 /// `today` and the dates as "YYYY-MM-DD", which compare chronologically.
 fn invoice_status(row: &InvoiceOverviewRecord, due_date: &str, today: &str) -> InvoiceStatus {
-    if row.paid_on.is_some() {
+    if row.cancelled_at.is_some() {
+        InvoiceStatus::Cancelled
+    } else if row.paid_on.is_some() {
         InvoiceStatus::Paid
     } else if row.refunded_cents > 0 && row.refunded_cents >= row.total_cents {
         InvoiceStatus::Refunded
@@ -337,10 +378,18 @@ fn overview(row: InvoiceOverviewRecord, today: &str, iban: &str) -> InvoiceOverv
         total_cents: row.total_cents,
         refunded_cents: row.refunded_cents,
         fees_cents: row.fees_cents,
-        outstanding_cents: row.total_cents - row.refunded_cents + row.fees_cents,
+        outstanding_cents: if status == InvoiceStatus::Cancelled {
+            0
+        } else {
+            row.total_cents - row.refunded_cents + row.fees_cents
+        },
         reminder_level: row.reminder_level,
         status,
         can_remind: status == InvoiceStatus::Overdue && row.reminder_level < MAX_REMINDER_LEVEL,
+        can_cancel: matches!(status, InvoiceStatus::Open | InvoiceStatus::Overdue)
+            && row.reminder_level == 0
+            && row.refunded_cents == 0,
+        cancelled_at: row.cancelled_at,
     }
 }
 
@@ -374,6 +423,7 @@ mod tests {
                     status: "open".into(),
                     payment_method: PaymentMethod::Invoice,
                     discount: None,
+                    note: Some("Abholung im Laden".into()),
                     items: vec![SaveCustomerOrderItem { id: None, article_id: 1, quantity: 1, discount: None, note: None, option_value_ids: Vec::new() }],
                 },
             )
@@ -411,12 +461,76 @@ mod tests {
     }
 
     #[test]
+    fn an_unpaid_invoice_is_withdrawn_and_its_order_reopened() {
+        with_invoice(async |pool, id| {
+            let stock = async || -> i64 {
+                sqlx::query_scalar("SELECT stock FROM article WHERE id = 1").fetch_one(pool).await.unwrap()
+            };
+            assert_eq!(stock().await, 4);
+            let today = InvoiceRepository::today(pool).await.unwrap();
+            assert_eq!(SaleRepository::list(pool, &today, &today).await.unwrap().len(), 1);
+
+            let order_id = InvoiceService::cancel(pool, id).await.unwrap();
+
+            let invoice = InvoiceService::find_overview(pool, id).await.unwrap();
+            assert_eq!((invoice.status, invoice.outstanding_cents, invoice.can_cancel), (InvoiceStatus::Cancelled, 0, false));
+            // It stays, with its order and customer, but its sale is neither listed nor counted.
+            let detail = InvoiceService::get(pool, id).await.unwrap();
+            assert_eq!((detail.order_id, detail.customer.id), (order_id, 1));
+            assert!(SaleRepository::list(pool, &today, &today).await.unwrap().is_empty());
+            assert!(SaleRepository::revenue_by_day(pool, &today, &today).await.unwrap().is_empty());
+            assert_eq!(stock().await, 5);
+
+            // Once only, and it can't be paid any more.
+            assert!(InvoiceService::cancel(pool, id).await.is_err());
+            assert!(InvoiceService::set_paid_on(pool, id, Some(today.clone())).await.is_err());
+            assert!(InvoiceService::create_reminder(pool, id).await.is_err());
+
+            // The order is open again, e.g. to be paid in cash after all.
+            let order = CustomerOrderService::get(pool, order_id).await.unwrap();
+            assert_eq!((order.sale_id, order.invoice_id), (None, None));
+            let paid = CustomerOrderService::complete(
+                pool,
+                CompleteCustomerOrder {
+                    order_id,
+                    payment_method: PaymentMethod::Cash,
+                    cash_given_cents: Some(5000),
+                    discount: None,
+                },
+            )
+            .await
+            .unwrap();
+            assert_eq!(paid.invoice_id, None);
+            assert_eq!(stock().await, 4);
+            assert_eq!(SaleRepository::list(pool, &today, &today).await.unwrap().len(), 1);
+            assert_eq!(InvoiceService::find_overview(pool, id).await.unwrap().status, InvoiceStatus::Cancelled);
+        });
+    }
+
+    #[test]
+    fn a_paid_or_reminded_invoice_stays() {
+        with_invoice(async |pool, id| {
+            sqlx::query("UPDATE invoice SET due_date = '2020-01-01' WHERE id = ?").bind(id).execute(pool).await.unwrap();
+            InvoiceService::create_reminder(pool, id).await.unwrap();
+            let err = InvoiceService::cancel(pool, id).await.unwrap_err();
+            assert!(err.to_string().contains("gemahnt"), "{err}");
+        });
+        with_invoice(async |pool, id| {
+            InvoiceService::set_paid_on(pool, id, Some("2026-12-01".into())).await.unwrap();
+            assert!(InvoiceService::cancel(pool, id).await.is_err());
+        });
+    }
+
+    #[test]
     fn only_overdue_invoices_are_reminded_level_by_level() {
         with_invoice(async |pool, id| {
             let invoice = InvoiceService::find_overview(pool, id).await.unwrap();
             assert_eq!(invoice.status, InvoiceStatus::Open);
             // The list shows what the payment part shows.
-            let payment = InvoiceService::get(pool, id).await.unwrap().payment.unwrap();
+            let detail = InvoiceService::get(pool, id).await.unwrap();
+            // The order's note goes on the invoice.
+            assert_eq!(detail.order_note.as_deref(), Some("Abholung im Laden"));
+            let payment = detail.payment.unwrap();
             assert_eq!(invoice.reference, payment.reference);
             assert!(invoice.reference_search.contains(&payment.reference.replace(' ', "")));
             assert!(InvoiceService::create_reminder(pool, id).await.is_err());

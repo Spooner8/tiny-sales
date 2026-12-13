@@ -2,7 +2,7 @@ use sqlx::SqlitePool;
 
 use crate::error::AppError;
 use crate::features::sale::model::SaleItemDetail;
-use crate::features::sale::repository::SaleRepository;
+use crate::features::sale::repository::{SaleRepository, CANCELLED_STATUS};
 use crate::money;
 
 use super::model::{NewSaleReturn, PreparedSaleReturn, PreparedSaleReturnItem, SaleReturnWithItems};
@@ -28,6 +28,9 @@ impl SaleReturnService {
         let sale = SaleRepository::find_with_items(pool, input.sale_id)
             .await?
             .ok_or_else(|| AppError::NotFound(format!("Verkauf {} nicht gefunden", input.sale_id)))?;
+        if sale.sale.status == CANCELLED_STATUS {
+            return Err(AppError::Validation("Dieser Verkauf wurde mit seiner Rechnung storniert".into()));
+        }
 
         let already_returned = SaleReturnRepository::returned_quantities(pool, input.sale_id).await?;
         let lines = lines_per_article(sale.items);

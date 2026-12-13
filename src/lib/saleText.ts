@@ -3,7 +3,7 @@ import { formatPercent } from "./money/discount";
 import type { CompanyProfile } from "../types/companyProfile";
 import { customerName } from "../types/customer";
 import type { AddressForm, Customer } from "../types/customer";
-import type { Sale, SaleItemDetail } from "../types/sale";
+import type { Sale, SaleDiscount, SaleItemDetail } from "../types/sale";
 
 // Wording shared by receipts and invoices.
 
@@ -55,7 +55,12 @@ export function closingLines(company: CompanyProfile, form: AddressForm): { than
 }
 
 /** Explains why a line costs less than its regular price, e.g. "Aktion −20 %". */
-export function lineDiscountNote(item: SaleItemDetail): string | null {
+export function lineDiscountNote(
+  item: Pick<
+    SaleItemDetail,
+    "unitPriceCents" | "listPriceCents" | "lineDiscountKind" | "lineDiscountValue" | "articleDiscountPercent"
+  >,
+): string | null {
   if (item.unitPriceCents >= item.listPriceCents) return null;
   let reason = "Rabatt";
   if (item.lineDiscountKind === "percent" && item.lineDiscountValue !== null) {
@@ -74,6 +79,20 @@ export function lineDiscountNote(item: SaleItemDetail): string | null {
 export function vatLabel(sale: Sale): string | null {
   if (!sale.vatRatePercent || sale.vatCents === null) return null;
   return `inkl. ${formatPercent(sale.vatRatePercent)} MWST`;
+}
+
+/** e.g. "inkl. 8.1 % MWST" for a rate; null for none. */
+export function vatRateLabel(ratePercent: number | null): string | null {
+  return ratePercent ? `inkl. ${formatPercent(ratePercent)} MWST` : null;
+}
+
+/** As `saleDiscountLabel`, for the discount of an order not billed yet. */
+export function orderDiscountLabel(discount: SaleDiscount | null): string {
+  if (discount?.kind === "percent") {
+    const scope = discount.cumulative ? "" : " (ohne rabattierte Artikel)";
+    return `Gesamtrabatt ${formatPercent(discount.value)}${scope}`;
+  }
+  return "Gesamtrabatt";
 }
 
 export function saleDiscountLabel(sale: Sale): string {

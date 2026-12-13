@@ -87,6 +87,13 @@ pub async fn save_invoice_pdf(app: AppHandle, state: State<'_, AppState>, id: i6
     std::fs::write(&path, pdf).map_err(|err| AppError::Config(format!("PDF konnte nicht gespeichert werden: {err}")))
 }
 
+/// Withdraws an unpaid invoice; returns its order, which is open again.
+#[tauri::command]
+pub async fn cancel_invoice(state: State<'_, AppState>, id: i64) -> Result<i64, AppError> {
+    let pool = state.pool().await?;
+    InvoiceService::cancel(&pool, id).await
+}
+
 #[tauri::command]
 pub async fn set_invoice_paid_on(
     state: State<'_, AppState>,

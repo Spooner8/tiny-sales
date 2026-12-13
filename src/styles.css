@@ -1954,7 +1954,7 @@
 
 .label-cell-name {
   font-weight: 700;
-  font-size: var(--label-font-size, 9pt);
+  font-size: calc(var(--label-font-size, 9pt) * 0.9);
   line-height: 1.15;
   overflow: hidden;
   display: -webkit-box;
@@ -1979,9 +1979,24 @@
   overflow-wrap: anywhere;
 }
 
+/* Under the article number, a little smaller. */
+.label-cell-internal {
+  font-family: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  font-weight: 600;
+  font-size: calc(var(--label-font-size, 9pt) * 0.75);
+  line-height: 1.2;
+  color: oklch(0.3 0 0);
+  overflow-wrap: anywhere;
+}
+
+/* One line more on the label: the name gets one less. */
+.label-cell-text-internal .label-cell-name {
+  -webkit-line-clamp: 2;
+}
+
 .label-cell-price {
   font-weight: 700;
-  font-size: calc(var(--label-font-size, 9pt) * 1.15);
+  font-size: var(--label-font-size, 9pt);
   margin-top: calc(var(--label-font-size, 9pt) * 0.2);
   white-space: nowrap;
 }
@@ -2382,17 +2397,23 @@
   color: var(--invoice-muted);
 }
 
-.invoice-header {
+/* Sender on the left, recipient on the right in the envelope window. */
+.document-letterhead {
+  display: grid;
+  grid-template-columns: 98mm 1fr;
+  align-items: start;
+}
+
+.document-sender {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10mm;
+  flex-direction: column;
+  gap: 3mm;
 }
 
 /* A fixed height, so the page is laid out the same before the logo loads. */
 .invoice-logo {
   width: auto;
-  height: 25mm;
+  height: 22mm;
   max-width: 60mm;
   object-fit: contain;
   object-position: left top;
@@ -2402,7 +2423,6 @@
   display: flex;
   flex-direction: column;
   font-style: normal;
-  text-align: right;
   font-size: 9pt;
   color: var(--invoice-muted);
 }
@@ -2412,12 +2432,13 @@
   font-size: 10pt;
 }
 
-/* In the window of a C5/C6 envelope with the window on the right. */
+/* In the window of a C5/C6 envelope with the window on the right: 50 mm
+   from the top of the sheet (15 mm margin + 35 mm), 118 mm from the left. */
 .invoice-recipient {
   display: flex;
   flex-direction: column;
   min-height: 30mm;
-  margin: 10mm 0 0 98mm;
+  margin-top: 35mm;
   font-style: normal;
 }
 
@@ -2430,25 +2451,48 @@
 }
 
 .invoice-title {
-  margin: 8mm 0 3mm;
+  margin: 6mm 0 2mm;
   font-size: 16pt;
   font-weight: 700;
 }
 
-.invoice-meta {
+/* Numbers and dates under the title, two to a line. */
+.document-meta {
   display: grid;
-  grid-template-columns: 35mm auto;
+  grid-template-columns: 1fr 1fr;
   row-gap: 0.5mm;
-  margin: 0 0 6mm;
+  margin: 0 0 5mm;
 }
 
-.invoice-meta dt {
+.document-meta-pair {
+  display: flex;
+  gap: 2mm;
+}
+
+.document-meta dt {
+  min-width: 28mm;
   color: var(--invoice-muted);
 }
 
-.invoice-meta dd,
+.document-meta dd,
 .invoice-totals dd {
   margin: 0;
+}
+
+/* The order's note, as typed (line breaks kept). */
+.document-note {
+  white-space: pre-wrap;
+}
+
+/* Page number in the bottom margin of pages without the payment part. */
+.invoice-page-footer {
+  position: absolute;
+  left: 20mm;
+  right: 20mm;
+  bottom: 7mm;
+  font-size: 8pt;
+  color: var(--invoice-muted);
+  text-align: right;
 }
 
 .invoice-items {
