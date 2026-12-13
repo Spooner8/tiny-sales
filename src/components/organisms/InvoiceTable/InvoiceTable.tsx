@@ -8,7 +8,7 @@ import { FilterableTable } from "../FilterableTable";
 import { formatDate } from "../../../lib/customerOrders";
 import { formatChf } from "../../../lib/money/change";
 import { customerLabel } from "../../../types/customer";
-import { ORDER_STATUS_LABELS } from "../../../types/customerOrder";
+import { formatOrderNumber, ORDER_STATUS_LABELS } from "../../../types/customerOrder";
 import type { OrderStatus } from "../../../types/customerOrder";
 import {
   formatInvoiceNumber,
@@ -67,7 +67,7 @@ export function InvoiceTable({ invoices, onOpen, onRemind, onMarkPaid, busy, too
     columnHelper.accessor((i) => ORDER_STATUS_LABELS[i.orderStatus as OrderStatus] ?? i.orderStatus, {
       id: "orderStatus",
       header: "Auftrag",
-      cell: ({ row, getValue }) => `${row.original.orderId} · ${getValue()}`,
+      cell: ({ row, getValue }) => `${formatOrderNumber(row.original.orderId)} · ${getValue()}`,
       meta: { filterable: true },
     }),
     columnHelper.accessor((i) => formatChf(i.outstandingCents), {
@@ -86,6 +86,7 @@ export function InvoiceTable({ invoices, onOpen, onRemind, onMarkPaid, busy, too
         <Badge tone={INVOICE_STATUS_TONES[row.original.status]}>
           {getValue()}
           {row.original.paidOn && ` am ${formatDate(row.original.paidOn)}`}
+          {row.original.cancelledAt && ` am ${formatDate(row.original.cancelledAt)}`}
         </Badge>
       ),
       meta: { filterable: true },

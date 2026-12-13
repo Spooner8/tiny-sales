@@ -14,6 +14,7 @@ import { useReceiptPaperSizeQuery } from "../hooks/useSettings";
 import { lineFromOrderItem, saleDiscountDraft, toDiscountableLines } from "../lib/customerOrders";
 import type { SaleDiscountDraft } from "../lib/money/discount";
 import { customerLabel } from "../types/customer";
+import { formatOrderNumber } from "../types/customerOrder";
 import { CHECKOUT_PAYMENT_METHODS, formatReceiptNumber, paidAtCheckout } from "../types/sale";
 import type { SaleWithItems } from "../types/sale";
 
@@ -36,7 +37,7 @@ export function OrderCheckoutPage() {
   // The discount can still be adjusted here; the order itself keeps its own.
   const [discountDraft, setDiscountDraft] = useState<SaleDiscountDraft | null>(null);
 
-  const title = `Kasse – Auftrag ${orderId}`;
+  const title = `Kasse – Auftrag ${formatOrderNumber(Number(orderId))}`;
 
   if (completedSale) {
     return (

@@ -25,7 +25,7 @@ export function LabelQueueEditor({ articles, entries, onChange }: LabelQueueEdit
 
   function addArticle(article: Article) {
     if (entries.some((e) => e.article.id === article.id)) return;
-    onChange([...entries, { article, quantity: 10 }]);
+    onChange([...entries, { article, quantity: 1 }]);
     setQuery("");
   }
 

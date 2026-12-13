@@ -16,6 +16,8 @@ pub struct Invoice {
     pub paid_on: Option<String>,
     /// Whether the issued PDF is stored yet.
     pub has_pdf: bool,
+    /// When it was withdrawn; it stays with its number and PDF.
+    pub cancelled_at: Option<String>,
 }
 
 /// Where an invoice stands. Overdue counts from the latest deadline, i.e.
@@ -28,6 +30,8 @@ pub enum InvoiceStatus {
     Paid,
     /// Everything was returned, so nothing is owed anymore.
     Refunded,
+    /// Withdrawn before it was paid: nothing is owed, the order is open again.
+    Cancelled,
 }
 
 /// A stored invoice with its sums, as the repository returns it.
@@ -47,6 +51,7 @@ pub struct InvoiceOverviewRecord {
     pub fees_cents: i64,
     pub reminder_level: i64,
     pub reminder_due_date: Option<String>,
+    pub cancelled_at: Option<String>,
 }
 
 /// One row of the invoice overview.
@@ -78,6 +83,9 @@ pub struct InvoiceOverview {
     /// Highest reminder level so far, 0 if none.
     pub reminder_level: i64,
     pub status: InvoiceStatus,
+    pub cancelled_at: Option<String>,
+    /// Not paid, not reminded and nothing returned: it can still be withdrawn.
+    pub can_cancel: bool,
     /// Overdue, and not all reminder levels are used yet.
     pub can_remind: bool,
 }
@@ -137,6 +145,8 @@ pub struct InvoiceDetail {
     pub overview: InvoiceOverview,
     pub reminders: Vec<InvoiceReminder>,
     pub order_id: i64,
+    /// The note on the order, printed on the invoice.
+    pub order_note: Option<String>,
     pub customer: Customer,
     pub sale: SaleWithItems,
     /// None if the company profile no longer allows a payment part (e.g.

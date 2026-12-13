@@ -1,3 +1,4 @@
+import type { Customer } from "./customer";
 import type { LineDiscount, PaymentMethod, SaleDiscount, SaleWithItems } from "./sale";
 
 /** Production states of an order, in their usual order. */
@@ -56,6 +57,8 @@ export interface CustomerOrder {
   invoicePaidOn: string | null;
   /** Delivered and paid (or returned): nothing is left to do. */
   done: boolean;
+  /** On the whole order; shown on the order confirmation and the invoice. */
+  note: string | null;
   createdAt: string;
   updatedAt: string;
   items: CustomerOrderItem[];
@@ -83,6 +86,7 @@ export interface SaveCustomerOrder {
   paymentMethod: PaymentMethod;
   discount: SaleDiscount | null;
   items: SaveCustomerOrderItem[];
+  note: string | null;
 }
 
 export interface CompleteCustomerOrder {
@@ -96,4 +100,21 @@ export interface CompletedCustomerOrder {
   sale: SaleWithItems;
   /** Set when the order was paid by invoice. */
   invoiceId: number | null;
+}
+
+/** e.g. "00001", like receipt and invoice numbers. */
+export function formatOrderNumber(id: number): string {
+  return String(id).padStart(5, "0");
+}
+
+/**
+ * What an order confirmation shows: the order as it is now, its customer,
+ * and the VAT contained in the total (null without VAT). Mirrors
+ * `OrderConfirmation`.
+ */
+export interface OrderConfirmation {
+  order: CustomerOrder;
+  customer: Customer;
+  vatRatePercent: number | null;
+  vatCents: number | null;
 }

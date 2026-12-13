@@ -456,6 +456,31 @@ mod tests {
     }
 
     #[test]
+    fn invoices_learn_the_order_they_were_issued_for() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let pool = memory_pool().await;
+            migrator_up_to(13).run(&pool).await.unwrap();
+            sqlx::raw_sql(
+                "INSERT INTO customer (id, first_name, last_name) VALUES (1, 'Anna', 'Muster');
+                 INSERT INTO sale (id, payment_method, status, total_cents) VALUES (40, 'Invoice', 'Completed', 5000);
+                 INSERT INTO customer_order (id, customer_id, payment_method, sale_id) VALUES (5, 1, 'Invoice', 40);
+                 INSERT INTO invoice (id, sale_id, due_date) VALUES (12, 40, '2027-01-06');",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            migrator_up_to(14).run(&pool).await.unwrap();
+
+            let row: (Option<i64>, Option<String>) =
+                sqlx::query_as("SELECT customer_order_id, cancelled_at FROM invoice WHERE id = 12")
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(row, (Some(5), None));
+        });
+    }
+
+    #[test]
     fn database_of_a_newer_app_is_refused() {
         tokio::runtime::Runtime::new().unwrap().block_on(async {
             let pool = memory_pool().await;

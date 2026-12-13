@@ -17,6 +17,14 @@ export function useCustomerOrderQuery(id: number | null) {
   });
 }
 
+/** The order as its confirmation shows it; under the order's key, so saving it refreshes this too. */
+export function useOrderConfirmationQuery(id: number) {
+  return useQuery({
+    queryKey: [...CUSTOMER_ORDERS_KEY, id, "confirmation"],
+    queryFn: () => customerOrderApi.getConfirmation(id),
+  });
+}
+
 export function useSaveCustomerOrder() {
   const queryClient = useQueryClient();
   return useMutation({

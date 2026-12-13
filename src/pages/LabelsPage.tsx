@@ -4,6 +4,7 @@ import { Button } from "../components/atoms/Button";
 import { Input } from "../components/atoms/Input";
 import { Select } from "../components/atoms/Select";
 import { FormField } from "../components/molecules/FormField";
+import { MillimetreInput } from "../components/molecules/MillimetreInput";
 import { PageHeader } from "../components/molecules/PageHeader";
 import { LabelPagePreview } from "../components/organisms/LabelPagePreview";
 import { LabelQueueEditor } from "../components/organisms/LabelQueueEditor";
@@ -196,57 +197,45 @@ export function LabelsPage() {
                     />
                   </FormField>
                   <FormField label="Etikettenbreite (mm)" htmlFor="label-width">
-                    <Input
+                    <MillimetreInput
                       id="label-width"
-                      type="text"
-                      inputMode="decimal"
                       value={config.labelWidthMm}
-                      onChange={(e) => updateConfig("labelWidthMm", parseNumericInput(e.target.value, config.labelWidthMm))}
+                      onChange={(value) => updateConfig("labelWidthMm", value)}
                     />
                   </FormField>
                   <FormField label="Etikettenhöhe (mm)" htmlFor="label-height">
-                    <Input
+                    <MillimetreInput
                       id="label-height"
-                      type="text"
-                      inputMode="decimal"
                       value={config.labelHeightMm}
-                      onChange={(e) => updateConfig("labelHeightMm", parseNumericInput(e.target.value, config.labelHeightMm))}
+                      onChange={(value) => updateConfig("labelHeightMm", value)}
                     />
                   </FormField>
                   <FormField label="Abstand horizontal (mm)" htmlFor="label-gap-x">
-                    <Input
+                    <MillimetreInput
                       id="label-gap-x"
-                      type="text"
-                      inputMode="decimal"
                       value={config.gapXMm}
-                      onChange={(e) => updateConfig("gapXMm", parseNumericInput(e.target.value, config.gapXMm))}
+                      onChange={(value) => updateConfig("gapXMm", value)}
                     />
                   </FormField>
                   <FormField label="Abstand vertikal (mm)" htmlFor="label-gap-y">
-                    <Input
+                    <MillimetreInput
                       id="label-gap-y"
-                      type="text"
-                      inputMode="decimal"
                       value={config.gapYMm}
-                      onChange={(e) => updateConfig("gapYMm", parseNumericInput(e.target.value, config.gapYMm))}
+                      onChange={(value) => updateConfig("gapYMm", value)}
                     />
                   </FormField>
                   <FormField label="Seitenrand links/rechts (mm)" htmlFor="label-margin-x">
-                    <Input
+                    <MillimetreInput
                       id="label-margin-x"
-                      type="text"
-                      inputMode="decimal"
                       value={config.marginXMm}
-                      onChange={(e) => updateConfig("marginXMm", parseNumericInput(e.target.value, config.marginXMm))}
+                      onChange={(value) => updateConfig("marginXMm", value)}
                     />
                   </FormField>
                   <FormField label="Seitenrand oben/unten (mm)" htmlFor="label-margin-y">
-                    <Input
+                    <MillimetreInput
                       id="label-margin-y"
-                      type="text"
-                      inputMode="decimal"
                       value={config.marginYMm}
-                      onChange={(e) => updateConfig("marginYMm", parseNumericInput(e.target.value, config.marginYMm))}
+                      onChange={(value) => updateConfig("marginYMm", value)}
                     />
                   </FormField>
                   <FormField label="Start bei Etikette Nr." htmlFor="label-offset">

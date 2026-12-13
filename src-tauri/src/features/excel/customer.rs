@@ -272,7 +272,7 @@ fn plan(rows: &[SheetRow], customers: &[Customer]) -> Plan {
         .iter()
         .filter(|c| !replaced.contains(&c.id))
         .map(|c| {
-            (duplicate_key_of(c), format!("Kunden-Nr. {}", c.id))
+            (duplicate_key_of(c), format!("Kunden-Nr. {:05}", c.id))
         })
         .collect();
 

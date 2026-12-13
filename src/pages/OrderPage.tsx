@@ -3,6 +3,7 @@ import { useRef, useState } from "react";
 
 import { Button } from "../components/atoms/Button";
 import { Select } from "../components/atoms/Select";
+import { Textarea } from "../components/atoms/Textarea";
 import { FormField } from "../components/molecules/FormField";
 import { Modal } from "../components/molecules/Modal";
 import { PageHeader } from "../components/molecules/PageHeader";
@@ -43,7 +44,7 @@ import type { Article } from "../types/article";
 import type { OptionGroup } from "../types/optionGroup";
 import { customerLabel } from "../types/customer";
 import type { Customer } from "../types/customer";
-import { ORDER_STATUS_LABELS, ORDER_STATUSES } from "../types/customerOrder";
+import { formatOrderNumber, ORDER_STATUS_LABELS, ORDER_STATUSES } from "../types/customerOrder";
 import { formatInvoiceNumber } from "../types/invoice";
 import type { CustomerOrder, OrderStatus, SaveCustomerOrder } from "../types/customerOrder";
 import { formatReceiptNumber, ORDER_PAYMENT_METHODS, PAYMENT_METHOD_LABELS, paidAtCheckout } from "../types/sale";
@@ -89,6 +90,7 @@ function snapshot(
   status: OrderStatus,
   paymentMethod: PaymentMethod,
   discountDraft: SaleDiscountDraft,
+  note: string,
   lines: OrderLine[],
 ): string {
   return JSON.stringify({
@@ -96,6 +98,7 @@ function snapshot(
     status,
     paymentMethod,
     discountDraft,
+    note: note.trim(),
     lines: lines.map((l) => [l.id, l.articleId, l.articleName, l.quantity, l.discountDraft, l.note.trim()]),
   });
 }
@@ -116,8 +119,9 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
     order ? saleDiscountDraft(order.discount) : EMPTY_SALE_DISCOUNT,
   );
   const [lines, setLines] = useState<OrderLine[]>(() => order?.items.map(lineFromOrderItem) ?? []);
+  const [note, setNote] = useState(order?.note ?? "");
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
-    snapshot(customerId, status, paymentMethod, discountDraft, lines),
+    snapshot(customerId, status, paymentMethod, discountDraft, note, lines),
   );
   const [creatingCustomer, setCreatingCustomer] = useState(false);
   // A customer created here, until the customer list is reloaded.
@@ -133,7 +137,8 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
     customers.find((c) => c.id === customerId) ?? (createdCustomer?.id === customerId ? createdCustomer : null);
   const totals = orderTotals(lines, discountDraft);
   const hasInvalidDiscount = totals.discountError !== null || lines.some((l) => l.discountError !== null);
-  const dirty = !completed && snapshot(customerId, status, paymentMethod, discountDraft, lines) !== savedSnapshot;
+  const dirty =
+    !completed && snapshot(customerId, status, paymentMethod, discountDraft, note, lines) !== savedSnapshot;
 
   // Navigating away loses unsaved changes; ask first. Leaving on purpose
   // (after saving, completing or deleting) skips the question.
@@ -210,6 +215,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
       status,
       paymentMethod,
       discount: totals.discount,
+      note: note.trim() ? note.trim() : null,
       items: lines.map((l) => ({
         id: l.id,
         articleId: l.articleId,
@@ -231,7 +237,10 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
       const savedDiscount = saleDiscountDraft(saved.discount);
       setLines(savedLines);
       setDiscountDraft(savedDiscount);
-      setSavedSnapshot(snapshot(saved.customerId, saved.status, saved.paymentMethod, savedDiscount, savedLines));
+      setNote(saved.note ?? "");
+      setSavedSnapshot(
+        snapshot(saved.customerId, saved.status, saved.paymentMethod, savedDiscount, saved.note ?? "", savedLines),
+      );
       return saved;
     } catch {
       return null;
@@ -278,9 +287,17 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
     }
   }
 
+  /** Always shows the order as saved: unsaved changes are saved first. */
+  async function openConfirmation() {
+    const current = dirty ? await save() : order;
+    if (!current) return;
+    leavingRef.current = true;
+    void navigate({ to: "/orders/$orderId/confirmation", params: { orderId: String(current.id) } });
+  }
+
   async function handleDelete() {
     if (!order) return;
-    if (!(await confirmAction(`Auftrag ${order.id} wirklich löschen?`, "Löschen"))) return;
+    if (!(await confirmAction(`Auftrag ${formatOrderNumber(order.id)} wirklich löschen?`, "Löschen"))) return;
     try {
       await deleteMutation.mutateAsync(order.id);
       leavingRef.current = true;
@@ -306,11 +323,18 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
   return (
     <section>
       <PageHeader
-        title={order ? `Auftrag ${order.id}` : "Neuer Auftrag"}
+        title={order ? `Auftrag ${formatOrderNumber(order.id)}` : "Neuer Auftrag"}
         action={
-          <Button variant="secondary" onClick={() => void navigate({ to: "/orders" })}>
-            Zur Übersicht
-          </Button>
+          <div className="page-header-actions">
+            {order && (
+              <Button variant="secondary" disabled={busy} onClick={() => void openConfirmation()}>
+                Auftragsbestätigung
+              </Button>
+            )}
+            <Button variant="secondary" onClick={() => void navigate({ to: "/orders" })}>
+              Zur Übersicht
+            </Button>
+          </div>
         }
       />
 
@@ -390,6 +414,17 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
         onChangeNote={completed ? undefined : (key, note) => updateLine(key, (l) => ({ ...l, note }))}
         onRemove={completed ? undefined : (key) => changeLines((prev) => prev.filter((l) => l.key !== key))}
       />
+
+      <FormField label="Notiz zum Auftrag (auf Auftragsbestätigung und Rechnung)" htmlFor="order-note">
+        <Textarea
+          id="order-note"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          rows={2}
+          placeholder="z.B. Lieferung bis 20.12. oder Abholung im Laden"
+          disabled={completed}
+        />
+      </FormField>
 
       <div className="payment-panel order-summary">
         {!completed && lines.length > 0 && (

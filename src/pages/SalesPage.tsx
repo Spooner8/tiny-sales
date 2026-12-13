@@ -19,6 +19,7 @@ import {
   useSetSaleCustomer,
 } from "../hooks/useSale";
 import { customerLabel } from "../types/customer";
+import { formatOrderNumber } from "../types/customerOrder";
 import { formatInvoiceNumber } from "../types/invoice";
 import { formatReceiptNumber } from "../types/sale";
 
@@ -106,7 +107,7 @@ export function SalesPage() {
               <p className="sale-order-links">
                 {customerLabel(saleDetail.sale.customerName ?? "", saleDetail.sale.customerCompany)} ·{" "}
                 <Link to="/orders/$orderId" params={{ orderId: String(saleDetail.sale.customerOrderId) }}>
-                  Auftrag {saleDetail.sale.customerOrderId}
+                  Auftrag {formatOrderNumber(saleDetail.sale.customerOrderId)}
                 </Link>
                 {saleDetail.sale.invoiceId !== null && (
                   <>

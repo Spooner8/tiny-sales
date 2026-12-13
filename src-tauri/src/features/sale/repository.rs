@@ -105,6 +105,10 @@ const SALE_ORDER_JOINS: &str = "
 pub const CUSTOMER_NAME_SQL: &str =
     "CASE WHEN customer.id IS NULL THEN NULL ELSE TRIM(customer.first_name || ' ' || customer.last_name) END";
 
+/// The status of a sale withdrawn with its invoice: it is kept, but neither
+/// listed nor counted.
+pub const CANCELLED_STATUS: &str = "Cancelled";
+
 pub struct SaleRepository;
 
 impl SaleRepository {
@@ -194,7 +198,7 @@ impl SaleRepository {
                     {CUSTOMER_NAME_SQL} as customer_name, customer.company as customer_company,
                     invoice.id as invoice_id, invoice.paid_on as invoice_paid_on
              FROM sale {SALE_ORDER_JOINS}
-             WHERE date(sale.timestamp) BETWEEN ?1 AND ?2
+             WHERE date(sale.timestamp) BETWEEN ?1 AND ?2 AND sale.status <> 'Cancelled'
              UNION ALL
              SELECT sale_return.sale_id, sale_return.id, sale_return.timestamp, sale_return.refund_method,
                     -sale_return.total_refund_cents, NULL, {CUSTOMER_NAME_SQL}, customer.company, NULL, NULL
@@ -280,7 +284,7 @@ impl SaleRepository {
             "SELECT day, SUM(amount_cents) as total_cents FROM (
                 SELECT date(sale.timestamp) as day, (sale_item.quantity * sale_item.unit_price_cents - sale_item.discount_cents) as amount_cents
                 FROM sale_item JOIN sale ON sale_item.sale_id = sale.id
-                WHERE date(sale.timestamp) BETWEEN ?1 AND ?2
+                WHERE date(sale.timestamp) BETWEEN ?1 AND ?2 AND sale.status <> 'Cancelled'
                 UNION ALL
                 SELECT date(sale_return.timestamp) as day, -sale_return_item.refund_cents as amount_cents
                 FROM sale_return_item JOIN sale_return ON sale_return_item.sale_return_id = sale_return.id
@@ -308,7 +312,7 @@ impl SaleRepository {
                 JOIN sale ON sale_item.sale_id = sale.id
                 JOIN article ON sale_item.article_id = article.id
                 JOIN product_group ON article.product_group_id = product_group.id
-                WHERE date(sale.timestamp) BETWEEN ?1 AND ?2
+                WHERE date(sale.timestamp) BETWEEN ?1 AND ?2 AND sale.status <> 'Cancelled'
                 UNION ALL
                 SELECT product_group.id as product_group_id, product_group.name as product_group_name,
                        -sale_return_item.refund_cents as amount_cents
@@ -340,7 +344,7 @@ impl SaleRepository {
                 FROM sale_item
                 JOIN sale ON sale_item.sale_id = sale.id
                 JOIN article ON sale_item.article_id = article.id
-                WHERE date(sale.timestamp) BETWEEN ?1 AND ?2
+                WHERE date(sale.timestamp) BETWEEN ?1 AND ?2 AND sale.status <> 'Cancelled'
                 UNION ALL
                 SELECT article.id as article_id, article.name as article_name,
                        -sale_return_item.refund_cents as amount_cents
