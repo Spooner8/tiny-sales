@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 
+import { DocumentMeta } from "../../molecules/DocumentMeta";
 import { DocumentLetterhead } from "../../organisms/DocumentLetterhead";
 import { QrBillPaymentPart } from "../../organisms/QrBillPaymentPart";
 import { formatDate } from "../../../lib/customerOrders";
 import { formatChf } from "../../../lib/money/change";
 import { documentAssetsLoaded } from "../../../lib/printPage";
 import { closingLines, customerSalutation } from "../../../lib/saleText";
+import { formatCustomerNumber } from "../../../types/customer";
 import type { CompanyProfile } from "../../../types/companyProfile";
 import { formatInvoiceNumber, REMINDER_LEVEL_LABELS } from "../../../types/invoice";
 import type { InvoiceReminderDetail } from "../../../types/invoice";
@@ -101,18 +103,19 @@ export function ReminderDocument({ detail, company, onReady }: ReminderDocumentP
           <DocumentLetterhead company={company} customer={customer} />
 
           <h1 className="invoice-title">{REMINDER_LEVEL_LABELS[reminder.level]}</h1>
-          <dl className="invoice-meta">
-            <dt>Datum</dt>
-            <dd>{formatDate(reminder.createdAt)}</dd>
-            <dt>Rechnungs-Nr.</dt>
-            <dd>{formatInvoiceNumber(invoice.id)}</dd>
-            <dt>Rechnungsdatum</dt>
-            <dd>{formatDate(invoice.createdAt)}</dd>
-            <dt>Kunden-Nr.</dt>
-            <dd>{customer.id}</dd>
-            <dt>Zahlbar bis</dt>
-            <dd>{formatDate(reminder.dueDate)}</dd>
-          </dl>
+          <DocumentMeta
+            lines={[
+              [
+                ["Datum", formatDate(reminder.createdAt)],
+                ["Kunden-Nr.", formatCustomerNumber(customer.id)],
+              ],
+              [
+                ["Rechnungs-Nr.", formatInvoiceNumber(invoice.id)],
+                ["Rechnungsdatum", formatDate(invoice.createdAt)],
+              ],
+              [["Zahlbar bis", formatDate(reminder.dueDate)]],
+            ]}
+          />
 
           <p>{customerSalutation(customer)}</p>
           <p>{letterText(detail)}</p>

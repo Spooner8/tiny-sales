@@ -16,7 +16,8 @@ const SELECT_ORDER: &str = "
            invoice.id as invoice_id, invoice.paid_on as invoice_paid_on, sale.total_cents as sale_total_cents,
            (SELECT COALESCE(SUM(total_refund_cents), 0) FROM sale_return
             WHERE sale_return.sale_id = customer_order.sale_id) as refunded_cents,
-           customer_order.created_at as created_at, customer_order.updated_at as updated_at
+           customer_order.note as note, customer_order.created_at as created_at,
+           customer_order.updated_at as updated_at
     FROM customer_order
     JOIN customer ON customer.id = customer_order.customer_id
     LEFT JOIN sale ON sale.id = customer_order.sale_id
@@ -101,6 +102,7 @@ impl CustomerOrderRepository {
         status: &str,
         payment_method: PaymentMethod,
         discount: &StoredOrderDiscount,
+        note: Option<&str>,
         items: &[PreparedOrderItem],
     ) -> Result<i64, AppError> {
         let mut tx = pool.begin().await?;
@@ -110,7 +112,7 @@ impl CustomerOrderRepository {
                 sqlx::query(
                     "UPDATE customer_order
                      SET customer_id = ?, status = ?, payment_method = ?, discount_kind = ?, discount_value = ?,
-                         discount_cumulative = ?, updated_at = CURRENT_TIMESTAMP
+                         discount_cumulative = ?, note = ?, updated_at = CURRENT_TIMESTAMP
                      WHERE id = ?",
                 )
                 .bind(customer_id)
@@ -119,6 +121,7 @@ impl CustomerOrderRepository {
                 .bind(discount.kind)
                 .bind(discount.value)
                 .bind(discount.cumulative)
+                .bind(note)
                 .bind(id)
                 .execute(&mut *tx)
                 .await?;
@@ -129,8 +132,9 @@ impl CustomerOrderRepository {
                 id
             }
             None => sqlx::query(
-                "INSERT INTO customer_order (customer_id, status, payment_method, discount_kind, discount_value, discount_cumulative)
-                 VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO customer_order (customer_id, status, payment_method, discount_kind, discount_value,
+                                             discount_cumulative, note)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(customer_id)
             .bind(status)
@@ -138,6 +142,7 @@ impl CustomerOrderRepository {
             .bind(discount.kind)
             .bind(discount.value)
             .bind(discount.cumulative)
+            .bind(note)
             .execute(&mut *tx)
             .await?
             .last_insert_rowid(),
@@ -212,7 +217,7 @@ impl CustomerOrderRepository {
         .await?
         .rows_affected();
         if updated == 0 {
-            return Err(AppError::Validation(format!("Auftrag {id} ist bereits abgerechnet")));
+            return Err(AppError::Validation(format!("Auftrag {id:05} ist bereits abgerechnet")));
         }
         Ok(())
     }

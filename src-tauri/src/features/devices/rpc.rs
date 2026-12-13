@@ -114,6 +114,7 @@ offered! {
     customer::deactivate_customer(id);
     customer_order::list_customer_orders();
     customer_order::get_customer_order(id);
+    customer_order::get_order_confirmation(id);
     customer_order::save_customer_order(input);
     customer_order::set_customer_order_status(id, status);
     customer_order::delete_customer_order(id);
@@ -121,6 +122,7 @@ offered! {
     invoice::list_invoices();
     invoice::get_invoice(id);
     invoice::set_invoice_paid_on(id, paid_on);
+    invoice::cancel_invoice(id);
     invoice::create_invoice_reminder(invoice_id);
     invoice::get_invoice_reminder(id);
 }

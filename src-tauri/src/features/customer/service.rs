@@ -117,7 +117,7 @@ impl CustomerService {
         };
         let inactive = if existing.active { "" } else { ", deaktiviert" };
         Err(AppError::Validation(format!(
-            "Den Kunden «{}» {info} gibt es bereits (Kunden-Nr. {}{inactive}). \
+            "Den Kunden «{}» {info} gibt es bereits (Kunden-Nr. {:05}{inactive}). \
              Für einen weiteren Kunden mit diesem Namen bitte eine abweichende Zusatzinfo erfassen",
             existing.display_name(),
             existing.id

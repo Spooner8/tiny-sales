@@ -12,6 +12,8 @@ export interface Invoice {
   paidOn: string | null;
   /** Whether the issued PDF is stored yet. */
   hasPdf: boolean;
+  /** When it was withdrawn; it stays with its number and PDF. */
+  cancelledAt: string | null;
 }
 
 /** Invoice numbers have five digits: invoice 1 is "00001". */
@@ -20,13 +22,14 @@ export function formatInvoiceNumber(id: number): string {
 }
 
 /** Overdue counts from the latest deadline: that of the last reminder, if any. */
-export type InvoiceStatus = "open" | "overdue" | "paid" | "refunded";
+export type InvoiceStatus = "open" | "overdue" | "paid" | "refunded" | "cancelled";
 
 export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   open: "Offen",
   overdue: "Überfällig",
   paid: "Bezahlt",
   refunded: "Retourniert",
+  cancelled: "Storniert",
 };
 
 export const INVOICE_STATUS_TONES: Record<InvoiceStatus, "warning" | "destructive" | "success" | "neutral"> = {
@@ -34,6 +37,7 @@ export const INVOICE_STATUS_TONES: Record<InvoiceStatus, "warning" | "destructiv
   overdue: "destructive",
   paid: "success",
   refunded: "neutral",
+  cancelled: "neutral",
 };
 
 export const REMINDER_LEVEL_LABELS: Record<number, string> = {
@@ -71,6 +75,10 @@ export interface InvoiceOverview {
   status: InvoiceStatus;
   /** Overdue, and not all reminder levels are used yet. */
   canRemind: boolean;
+  /** When it was withdrawn. */
+  cancelledAt: string | null;
+  /** Not paid, not reminded and nothing returned: it can still be withdrawn. */
+  canCancel: boolean;
 }
 
 /** A reminder as issued. */
@@ -123,6 +131,8 @@ export interface InvoiceDetail {
   overview: InvoiceOverview;
   reminders: InvoiceReminder[];
   orderId: number;
+  /** The note on the order, printed on the invoice. */
+  orderNote: string | null;
   customer: Customer;
   sale: SaleWithItems;
   /** null if the company profile no longer allows a payment part. */

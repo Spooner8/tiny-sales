@@ -94,6 +94,11 @@ export function customerAddressLine(customer: Customer): string {
     .join(", ");
 }
 
+/** e.g. "00001", like receipt and invoice numbers. */
+export function formatCustomerNumber(id: number): string {
+  return String(id).padStart(5, "0");
+}
+
 /**
  * First and last name as far as known: "Anna Muster", "Anna" or "Muster".
  * Empty for a customer known by the company only.

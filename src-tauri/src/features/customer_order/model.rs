@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+use crate::features::customer::model::Customer;
 use crate::features::sale::model::{LineDiscountInput, PaymentMethod, SaleDiscountInput, SaleWithItems};
 
 /// Production states of an order, in their usual order. Independent of
@@ -53,6 +54,8 @@ pub struct CustomerOrder {
     pub invoice_paid_on: Option<String>,
     /// Delivered and paid (or returned): nothing is left to do.
     pub done: bool,
+    /// On the whole order; shown on the order confirmation and the invoice.
+    pub note: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     pub items: Vec<CustomerOrderItem>,
@@ -86,7 +89,21 @@ pub struct SaveCustomerOrder {
     pub status: String,
     pub payment_method: PaymentMethod,
     pub discount: Option<SaleDiscountInput>,
+    #[serde(default)]
+    pub note: Option<String>,
     pub items: Vec<SaveCustomerOrderItem>,
+}
+
+/// Everything an order confirmation shows: the order as it is now, its
+/// customer, and the VAT contained in the total (that of the sale once billed,
+/// otherwise at the current rate). None without VAT.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderConfirmation {
+    pub order: CustomerOrder,
+    pub customer: Customer,
+    pub vat_rate_percent: Option<f64>,
+    pub vat_cents: Option<i64>,
 }
 
 /// Completes an order: at the checkout (cash, Twint, card) or by invoice.
@@ -144,6 +161,7 @@ pub struct CustomerOrderRecord {
     /// Total of the sale; None until the order is billed.
     pub sale_total_cents: Option<i64>,
     pub refunded_cents: i64,
+    pub note: Option<String>,
     pub created_at: String,
     pub updated_at: String,
 }

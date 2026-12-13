@@ -4,6 +4,7 @@ use std::str::FromStr;
 use sqlx::SqlitePool;
 
 use crate::error::AppError;
+use crate::money;
 use crate::features::article::repository::ArticleRepository;
 use crate::features::article::service::ArticleService;
 use crate::features::company_profile::repository::CompanyProfileRepository;
@@ -18,7 +19,7 @@ use crate::features::sale::service::SaleService;
 
 use super::model::{
     CompleteCustomerOrder, CompletedCustomerOrder, CustomerOrder, CustomerOrderItem, CustomerOrderItemRecord,
-    CustomerOrderRecord, PreparedOrderItem, SaveCustomerOrder, ORDER_STATUSES,
+    CustomerOrderRecord, OrderConfirmation, PreparedOrderItem, SaveCustomerOrder, ORDER_STATUSES,
 };
 use super::repository::{CustomerOrderRepository, StoredOrderDiscount};
 
@@ -39,8 +40,35 @@ impl CustomerOrderService {
     pub async fn get(pool: &SqlitePool, id: i64) -> Result<CustomerOrder, AppError> {
         let (order, items) = CustomerOrderRepository::find(pool, id)
             .await?
-            .ok_or_else(|| AppError::NotFound(format!("Auftrag {id} nicht gefunden")))?;
+            .ok_or_else(|| AppError::NotFound(format!("Auftrag {id:05} nicht gefunden")))?;
         Self::to_domain(order, items)
+    }
+
+    /// The order with what its confirmation shows besides.
+    pub async fn confirmation(pool: &SqlitePool, id: i64) -> Result<OrderConfirmation, AppError> {
+        let order = Self::get(pool, id).await?;
+        let customer = CustomerRepository::find_by_id(pool, order.customer_id)
+            .await?
+            .ok_or_else(|| AppError::NotFound(format!("Kunde {:05} nicht gefunden", order.customer_id)))?;
+        let billed = match order.sale_id {
+            Some(sale_id) => SaleRepository::find_with_items(pool, sale_id).await?,
+            None => None,
+        };
+        let (vat_rate_percent, vat_cents) = match billed {
+            Some(sale) => (sale.sale.vat_rate_percent, sale.sale.vat_cents),
+            None => {
+                let rate = CompanyProfileRepository::get(pool).await?.vat_rate_percent;
+                (Some(rate), Some(money::vat_included(order.total_cents, rate)))
+            }
+        };
+        // No VAT shown without a rate, as on receipts and invoices.
+        let shown = vat_rate_percent.is_some_and(|rate| rate > 0.0);
+        Ok(OrderConfirmation {
+            order,
+            customer,
+            vat_rate_percent: vat_rate_percent.filter(|_| shown),
+            vat_cents: vat_cents.filter(|_| shown),
+        })
     }
 
     pub async fn save(pool: &SqlitePool, input: SaveCustomerOrder) -> Result<CustomerOrder, AppError> {
@@ -54,7 +82,7 @@ impl CustomerOrderService {
         if let Some(id) = input.id {
             let (order, items) = CustomerOrderRepository::find(pool, id)
                 .await?
-                .ok_or_else(|| AppError::NotFound(format!("Auftrag {id} nicht gefunden")))?;
+                .ok_or_else(|| AppError::NotFound(format!("Auftrag {id:05} nicht gefunden")))?;
             if order.sale_id.is_some() {
                 return Err(AppError::Validation("Abgerechnete Aufträge können nicht mehr geändert werden".into()));
             }
@@ -134,6 +162,7 @@ impl CustomerOrderService {
             &input.status,
             input.payment_method,
             &stored_discount(input.discount),
+            input.note.as_deref().map(str::trim).filter(|note| !note.is_empty()),
             &order_items,
         )
         .await?;
@@ -153,6 +182,12 @@ impl CustomerOrderService {
         if order.sale_id.is_some() {
             return Err(AppError::Validation("Abgerechnete Aufträge können nicht gelöscht werden".into()));
         }
+        // A withdrawn invoice stays, and with it the order it was issued for.
+        if InvoiceRepository::count_for_order(pool, id).await? > 0 {
+            return Err(AppError::Validation(
+                "Zu diesem Auftrag gibt es eine stornierte Rechnung; er kann darum nicht gelöscht werden".into(),
+            ));
+        }
         CustomerOrderRepository::delete(pool, id).await
     }
 
@@ -160,9 +195,9 @@ impl CustomerOrderService {
         Self::validate_payment_method(input.payment_method)?;
         let (order, items) = CustomerOrderRepository::find(pool, input.order_id)
             .await?
-            .ok_or_else(|| AppError::NotFound(format!("Auftrag {} nicht gefunden", input.order_id)))?;
+            .ok_or_else(|| AppError::NotFound(format!("Auftrag {:05} nicht gefunden", input.order_id)))?;
         if order.sale_id.is_some() {
-            return Err(AppError::Validation(format!("Auftrag {} ist bereits abgerechnet", order.id)));
+            return Err(AppError::Validation(format!("Auftrag {:05} ist bereits abgerechnet", order.id)));
         }
         if items.is_empty() {
             return Err(AppError::Validation("Der Auftrag enthält keine Artikel".into()));
@@ -207,7 +242,7 @@ impl CustomerOrderService {
         let sale_id = SaleRepository::create_in(&mut tx, &prepared).await?;
         CustomerOrderRepository::mark_completed_in(&mut tx, order.id, sale_id, input.payment_method).await?;
         let invoice_id = match payment_days {
-            Some(days) => Some(InvoiceRepository::create_in(&mut tx, sale_id, days).await?),
+            Some(days) => Some(InvoiceRepository::create_in(&mut tx, sale_id, order.id, days).await?),
             None => None,
         };
         tx.commit().await?;
@@ -289,6 +324,7 @@ impl CustomerOrderService {
             invoice_id: order.invoice_id,
             invoice_paid_on: order.invoice_paid_on,
             done,
+            note: order.note,
             created_at: order.created_at,
             updated_at: order.updated_at,
             items: order_items,
@@ -366,7 +402,7 @@ mod tests {
     }
 
     fn order(id: Option<i64>, payment_method: PaymentMethod, items: Vec<SaveCustomerOrderItem>) -> SaveCustomerOrder {
-        SaveCustomerOrder { id, customer_id: 1, status: "open".into(), payment_method, discount: None, items }
+        SaveCustomerOrder { id, customer_id: 1, status: "open".into(), payment_method, discount: None, note: None, items }
     }
 
     fn line(id: Option<i64>, quantity: i64, discount: Option<LineDiscountInput>, note: Option<&str>) -> SaveCustomerOrderItem {
@@ -452,8 +488,13 @@ mod tests {
                 line(None, 1, None, Some(" Name: Lena ")),
                 line(None, 2, Some(LineDiscountInput::Percent { value: 10.0 }), None),
             ];
-            let saved = CustomerOrderService::save(pool, order(None, PaymentMethod::Invoice, items)).await.unwrap();
+            let with_note = SaveCustomerOrder {
+                note: Some("  Lieferung bis 20.12.  ".into()),
+                ..order(None, PaymentMethod::Invoice, items)
+            };
+            let saved = CustomerOrderService::save(pool, with_note).await.unwrap();
             assert_eq!(saved.total_cents, 2500 + 2 * 2250);
+            assert_eq!(saved.note.as_deref(), Some("Lieferung bis 20.12."));
 
             // A price change after the order was taken doesn't apply to its lines.
             sqlx::query("UPDATE article SET price_cents = 3000").execute(pool).await.unwrap();
@@ -467,10 +508,19 @@ mod tests {
                 .unwrap();
             assert_eq!(saved.total_cents, 7000);
 
+            // The confirmation shows the VAT at the current rate until billed...
+            let confirmation = CustomerOrderService::confirmation(pool, saved.id).await.unwrap();
+            assert_eq!((confirmation.vat_rate_percent, confirmation.vat_cents), (Some(8.1), Some(525)));
+            assert_eq!(confirmation.customer.id, 1);
+
             let completed = CustomerOrderService::complete(pool, complete(saved.id, PaymentMethod::Invoice))
                 .await
                 .unwrap();
             assert_eq!(completed.sale.sale.total_cents, 7000);
+            // ...and then the sale's, even if the rate changes afterwards.
+            sqlx::query("UPDATE company_profile SET vat_rate_percent = 2.6").execute(pool).await.unwrap();
+            let confirmation = CustomerOrderService::confirmation(pool, saved.id).await.unwrap();
+            assert_eq!((confirmation.vat_rate_percent, confirmation.vat_cents), (Some(8.1), Some(525)));
             // 70.00 incl. 8.1 % VAT = 5.245..., rounded to 5.25
             assert_eq!(completed.sale.sale.vat_rate_percent, Some(8.1));
             assert_eq!(completed.sale.sale.vat_cents, Some(525));

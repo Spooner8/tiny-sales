@@ -3,7 +3,7 @@ use tauri::State;
 use crate::error::AppError;
 use crate::state::AppState;
 
-use super::model::{CompleteCustomerOrder, CompletedCustomerOrder, CustomerOrder, SaveCustomerOrder};
+use super::model::{CompleteCustomerOrder, CompletedCustomerOrder, CustomerOrder, OrderConfirmation, SaveCustomerOrder};
 use super::service::CustomerOrderService;
 
 #[tauri::command]
@@ -16,6 +16,13 @@ pub async fn list_customer_orders(state: State<'_, AppState>) -> Result<Vec<Cust
 pub async fn get_customer_order(state: State<'_, AppState>, id: i64) -> Result<CustomerOrder, AppError> {
     let pool = state.pool().await?;
     CustomerOrderService::get(&pool, id).await
+}
+
+/// The order as its confirmation shows it, always as it is now.
+#[tauri::command]
+pub async fn get_order_confirmation(state: State<'_, AppState>, id: i64) -> Result<OrderConfirmation, AppError> {
+    let pool = state.pool().await?;
+    CustomerOrderService::confirmation(&pool, id).await
 }
 
 #[tauri::command]

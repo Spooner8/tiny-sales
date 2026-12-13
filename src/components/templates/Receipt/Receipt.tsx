@@ -8,6 +8,7 @@ import { formatChf } from "../../../lib/money/change";
 import { applyPrintPageStyle, documentAssetsLoaded } from "../../../lib/printPage";
 import { closingLines, formatSaleTimestamp, lineDiscountNote, saleDiscountLabel, vatLabel } from "../../../lib/saleText";
 import { formatReceiptNumber, PAYMENT_METHOD_LABELS } from "../../../types/sale";
+import { formatOrderNumber } from "../../../types/customerOrder";
 import type { CompanyProfile } from "../../../types/companyProfile";
 import type { ReceiptPreview } from "../../../types/receiptPrinter";
 import type { SaleWithItems } from "../../../types/sale";
@@ -120,7 +121,7 @@ export function Receipt({ sale, company, paperSize, printAutomatically, onNewSal
               {header.customerOrderId !== null && (
                 <>
                   <dt>Auftrag</dt>
-                  <dd>{header.customerOrderId}</dd>
+                  <dd>{formatOrderNumber(header.customerOrderId)}</dd>
                 </>
               )}
               {header.customerName !== null && (

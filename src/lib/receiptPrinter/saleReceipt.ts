@@ -4,6 +4,7 @@ import { closingLines, formatSaleTimestamp, lineDiscountNote, saleDiscountLabel,
 import { logoImageLine } from "./logo";
 import { DOTS_PER_CHARACTER, printsImages } from "../../types/receiptPrinter";
 import { formatReceiptNumber, PAYMENT_METHOD_LABELS } from "../../types/sale";
+import { formatOrderNumber } from "../../types/customerOrder";
 import type { CompanyProfile } from "../../types/companyProfile";
 import type { ReceiptDocument, ReceiptLine, ReceiptPrinterSettings } from "../../types/receiptPrinter";
 import type { SaleWithItems } from "../../types/sale";
@@ -59,7 +60,7 @@ export async function saleReceiptDocument(
   lines.push({ kind: "feed" });
   lines.push(columns("Datum", formatSaleTimestamp(sale.timestamp)));
   lines.push(columns("Beleg-Nr.", formatReceiptNumber(sale.id)));
-  if (sale.customerOrderId !== null) lines.push(columns("Auftrag", String(sale.customerOrderId)));
+  if (sale.customerOrderId !== null) lines.push(columns("Auftrag", formatOrderNumber(sale.customerOrderId)));
   if (sale.customerName !== null) {
     lines.push(columns("Kunde", [sale.customerCompany, sale.customerName].filter(Boolean).join(", ")));
   }

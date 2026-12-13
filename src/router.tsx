@@ -14,6 +14,7 @@ import { LabelsPage } from "./pages/LabelsPage";
 import { LabelTemplatesPage } from "./pages/LabelTemplatesPage";
 import { MainTillErrorPage } from "./pages/MainTillErrorPage";
 import { OrderCheckoutPage } from "./pages/OrderCheckoutPage";
+import { OrderConfirmationPage } from "./pages/OrderConfirmationPage";
 import { OrderPage } from "./pages/OrderPage";
 import { OptionGroupsPage } from "./pages/OptionGroupsPage";
 import { OrdersPage } from "./pages/OrdersPage";
@@ -89,6 +90,12 @@ const orderCheckoutRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/orders/$orderId/checkout",
   component: OrderCheckoutPage,
+});
+
+const orderConfirmationRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/orders/$orderId/confirmation",
+  component: OrderConfirmationPage,
 });
 
 const invoicesRoute = createRoute({
@@ -174,6 +181,7 @@ const routeTree = rootRoute.addChildren([
   ordersRoute,
   orderRoute,
   orderCheckoutRoute,
+  orderConfirmationRoute,
   invoicesRoute,
   invoiceRoute,
   invoiceReminderRoute,

@@ -1,4 +1,4 @@
-import { customerLabel, customerName } from "../types/customer";
+import { customerLabel, customerName, formatCustomerNumber } from "../types/customer";
 import type { Customer } from "../types/customer";
 
 // The checks of CustomerService, so the form shows problems right away.
@@ -71,7 +71,7 @@ export function duplicateCustomerMessage(duplicate: Customer): string {
   const info = duplicate.additionalInfo ? `mit der Zusatzinfo «${duplicate.additionalInfo}»` : "ohne Zusatzinfo";
   const inactive = duplicate.active ? "" : ", deaktiviert";
   return (
-    `Den Kunden «${customerLabel(customerName(duplicate), duplicate.company)}» ${info} gibt es bereits (Kunden-Nr. ${duplicate.id}${inactive}). ` +
+    `Den Kunden «${customerLabel(customerName(duplicate), duplicate.company)}» ${info} gibt es bereits (Kunden-Nr. ${formatCustomerNumber(duplicate.id)}${inactive}). ` +
     "Für einen weiteren Kunden mit diesem Namen bitte eine abweichende Zusatzinfo erfassen."
   );
 }
