@@ -45,3 +45,11 @@ export function breakDownChange(changeCents: number): ChangeBreakdownEntry[] {
 export function formatChf(cents: number): string {
   return (cents / 100).toLocaleString("de-CH", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+
+/**
+ * The price of an item as the customer reads it: "Gratis" instead of 0.00.
+ * Totals keep showing 0.00.
+ */
+export function formatItemPrice(cents: number): string {
+  return cents === 0 ? "Gratis" : formatChf(cents);
+}

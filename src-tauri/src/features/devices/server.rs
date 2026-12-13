@@ -16,9 +16,10 @@ use crate::error::AppError;
 
 use super::hub::{hub, PairingError};
 use super::model::{
-    ComputerPaired, ComputerPairing, DeviceKind, PairedDevice, PhonePaired, PhonePairing, PhoneSale, RemoteCall,
+    ComputerPaired, ComputerPairing, DeviceKind, DisplayPairingInput, PairedDevice, PhonePaired, PhonePairing, PhoneSale,
+    RemoteCall,
 };
-use super::{phone, rpc};
+use super::{display, phone, rpc};
 
 /// Sent by connected computers; both must run the same version, as the
 /// requests and answers change between versions.
@@ -58,12 +59,16 @@ pub async fn start(app: AppHandle, port: u16) -> Result<RunningServer, AppError>
 fn router(app: AppHandle) -> Router {
     Router::new()
         .route("/", get(phone_page))
+        .route("/display", get(display_page))
         .route("/assets/{*path}", get(asset))
         .route("/favicon.png", get(favicon))
         .route("/api/phone/pair", post(pair_phone))
         .route("/api/phone/session", get(phone_session))
         .route("/api/phone/articles", get(phone_articles))
         .route("/api/phone/sales", post(phone_sale))
+        .route("/api/display/pair", post(pair_display))
+        .route("/api/display/session", get(display_session))
+        .route("/api/display/state", get(display_state))
         .route("/api/computer/pair", post(pair_computer))
         .route("/api/computer/rpc", post(computer_rpc))
         .route("/api/computer/events", get(computer_events))
@@ -132,6 +137,9 @@ fn device(app: &AppHandle, headers: &HeaderMap, kind: DeviceKind) -> Result<Pair
                     "Die Verbindung ist abgelaufen oder wurde an der Kasse getrennt. Bitte den QR-Code an der Kasse neu scannen."
                 }
                 DeviceKind::Computer => "Die Hauptkasse hat die Verbindung getrennt.",
+                DeviceKind::Display => {
+                    "Die Verbindung wurde an der Kasse getrennt. Bitte an der Kasse unter «Kundendisplay» neu verbinden."
+                }
             },
         )
     })
@@ -156,6 +164,11 @@ fn check_version(headers: &HeaderMap) -> Result<(), ApiError> {
 /// Built by Vite from `mobile.html` into the app's own files.
 async fn phone_page(State(app): State<AppHandle>) -> Response {
     asset_response(&app, "mobile.html")
+}
+
+/// Built by Vite from `display.html`, like the phone page.
+async fn display_page(State(app): State<AppHandle>) -> Response {
+    asset_response(&app, "display.html")
 }
 
 async fn favicon(State(app): State<AppHandle>) -> Response {
@@ -235,6 +248,18 @@ async fn computer_rpc(
     let device = device(&app, &headers, DeviceKind::Computer)?;
     let hub = hub(&app);
     hub.touch(&device.id);
+    // What concerns the calling computer's own till: its customer display.
+    match call.command.as_str() {
+        "customer_display_pairing" => {
+            let pairing = display::pairing(&app, &device.id).await?;
+            return Ok(Json(serde_json::to_value(pairing).unwrap_or_default()));
+        }
+        "publish_customer_display" => {
+            display::publish(&app, &device.id, call.args.get("display").cloned().unwrap_or_default())?;
+            return Ok(Json(serde_json::Value::Null));
+        }
+        _ => {}
+    }
     let closed = rpc::closed_open_sale(&call.command, &call.args);
     let changed = rpc::changed_open_sale(&call.command, &call.args);
     let value = rpc::dispatch(&app, &call.command, call.args).await?;
@@ -285,4 +310,49 @@ async fn computer_leave(State(app): State<AppHandle>, headers: HeaderMap) -> Res
         hub.status_changed(&app);
     }
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+// ----- Customer displays -----
+
+async fn pair_display(State(app): State<AppHandle>, Json(input): Json<DisplayPairingInput>) -> ApiResult<PhonePaired> {
+    let hub = hub(&app);
+    let device = hub.pair_display(&input.secret, &input.name)?;
+    hub.persist(&app)?;
+    hub.status_changed(&app);
+    Ok(Json(PhonePaired { token: device.token }))
+}
+
+async fn display_session(State(app): State<AppHandle>, headers: HeaderMap) -> Result<Response, ApiError> {
+    let device = device(&app, &headers, DeviceKind::Display)?;
+    Ok(Json(display::session(&app, &device).await?).into_response())
+}
+
+#[derive(Deserialize)]
+struct DisplayStateQuery {
+    #[serde(default)]
+    after: u64,
+}
+
+/// What the display's till shows now: at once if it changed after `after`,
+/// otherwise as soon as it does, or after a while unchanged.
+async fn display_state(
+    State(app): State<AppHandle>,
+    headers: HeaderMap,
+    Query(query): Query<DisplayStateQuery>,
+) -> Result<Response, ApiError> {
+    let device = device(&app, &headers, DeviceKind::Display)?;
+    let till_id = device.till_id.clone().unwrap_or_else(|| super::model::MAIN_TILL_ID.into());
+    let hub = hub(&app);
+    let mut changes = hub.subscribe_displays();
+    let deadline = tokio::time::Instant::now() + EVENT_WAIT;
+    loop {
+        let update = hub.display_state(&till_id);
+        // Also when the main till restarted and counts anew.
+        if update.version != query.after {
+            return Ok(Json(update).into_response());
+        }
+        if tokio::time::timeout_at(deadline, changes.changed()).await.is_err() {
+            return Ok(Json(update).into_response());
+        }
+    }
 }

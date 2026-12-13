@@ -9,10 +9,14 @@ import type { PaymentConfirmDetails } from "../components/organisms/PaymentPanel
 import { Receipt } from "../components/templates/Receipt";
 import { useCompanyProfileQuery } from "../hooks/useCompanyProfile";
 import { useCompleteCustomerOrder, useCustomerOrderQuery } from "../hooks/useCustomerOrders";
+import { useCustomerDisplay } from "../hooks/useDevices";
 import { useReceiptPreviewQuery, useSaleReceiptPrinter } from "../hooks/useReceiptPrinter";
 import { useReceiptPaperSizeQuery } from "../hooks/useSettings";
 import { lineFromOrderItem, saleDiscountDraft, toDiscountableLines } from "../lib/customerOrders";
+import { doneDisplay, saleDisplay } from "../lib/customerDisplay";
+import { parseSaleDiscount, saleDiscountCents } from "../lib/money/discount";
 import type { SaleDiscountDraft } from "../lib/money/discount";
+import { IDLE_DISPLAY } from "../types/customerDisplay";
 import { customerLabel } from "../types/customer";
 import { formatOrderNumber } from "../types/customerOrder";
 import { CHECKOUT_PAYMENT_METHODS, formatReceiptNumber, paidAtCheckout } from "../types/sale";
@@ -36,6 +40,33 @@ export function OrderCheckoutPage() {
   const receiptPreview = useReceiptPreviewQuery(completedSale);
   // The discount can still be adjusted here; the order itself keeps its own.
   const [discountDraft, setDiscountDraft] = useState<SaleDiscountDraft | null>(null);
+
+  // What is being confirmed, for the customer display.
+  const [reviewDetails, setReviewDetails] = useState<PaymentConfirmDetails | null>(null);
+
+  // The customer display of this till: the order being billed, then what was paid.
+  const displayLines = order ? toDiscountableLines(order.items.map(lineFromOrderItem)) : [];
+  const displaySubtotalCents = displayLines.reduce((sum, line) => sum + line.lineTotalCents, 0);
+  const displayDiscount = order
+    ? parseSaleDiscount(discountDraft ?? saleDiscountDraft(order.discount), displaySubtotalCents).discount
+    : null;
+  useCustomerDisplay(
+    completedSale
+      ? doneDisplay(completedSale.sale)
+      : order && order.items.length > 0
+        ? saleDisplay(
+            order.items.map((item) => ({
+              name: item.articleName,
+              quantity: item.quantity,
+              unitPriceCents: item.unitPriceCents,
+              listPriceCents: item.listPriceCents,
+            })),
+            displayDiscount,
+            saleDiscountCents(displayLines, displayDiscount),
+            reviewDetails ? { method: reviewDetails.paymentMethod, givenCents: reviewDetails.cashGivenCents } : null,
+          )
+        : IDLE_DISPLAY,
+  );
 
   const title = `Kasse – Auftrag ${formatOrderNumber(Number(orderId))}`;
 
@@ -134,6 +165,7 @@ export function OrderCheckoutPage() {
           errorMessage={completeOrder.error?.message}
           onConfirm={handleConfirm}
           onReviewChange={(details) => {
+            setReviewDetails(details);
             completeOrder.reset();
             if (details) receiptPrinter.onPaymentReview(details.paymentMethod);
           }}

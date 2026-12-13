@@ -1,0 +1,212 @@
+/* The customer display: large and calm, readable from across the counter. */
+
+:root {
+  --d-bg: #111318;
+  --d-card: #1c1f26;
+  --d-text: #f3f4f6;
+  --d-muted: #9ca3af;
+  --d-border: #2f3440;
+  --d-accent: #60a5fa;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--d-bg);
+  color: var(--d-text);
+  overflow: hidden;
+}
+
+.d-screen {
+  position: relative;
+  height: 100%;
+  padding: clamp(16px, 3vmin, 40px);
+  font-size: clamp(18px, 2.6vmin, 30px);
+  overflow-wrap: anywhere;
+}
+
+.d-center {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3vmin;
+  text-align: center;
+}
+
+.d-muted {
+  color: var(--d-muted);
+}
+
+/* The logo on a white card, as logos are made for paper. */
+.d-logo {
+  max-width: 60vw;
+  max-height: 22vh;
+  object-fit: contain;
+  padding: 1.5vmin 2.5vmin;
+  background: white;
+  border-radius: 1.5vmin;
+}
+
+.d-shop-name {
+  font-size: 2em;
+  font-weight: 700;
+}
+
+.d-welcome {
+  margin: 0;
+  font-size: 2em;
+  color: var(--d-muted);
+}
+
+.d-sale {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 2vmin;
+}
+
+.d-header .d-logo {
+  max-height: 12vh;
+}
+
+.d-lines {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.d-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2vmin;
+  padding: 1.6vmin 0;
+  border-bottom: 1px solid var(--d-border);
+}
+
+.d-line-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.d-line-name {
+  font-weight: 600;
+}
+
+.d-line-text .d-muted {
+  font-size: 0.8em;
+}
+
+.d-line-total {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.d-totals {
+  padding-top: 1.5vmin;
+  border-top: 2px solid var(--d-text);
+}
+
+.d-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 2vmin;
+}
+
+.d-total {
+  font-size: 1.9em;
+  font-weight: 800;
+}
+
+.d-done .d-total {
+  min-width: min(80vw, 900px);
+}
+
+.d-thanks {
+  margin: 0;
+  font-size: 1.6em;
+  font-weight: 700;
+}
+
+.d-payment {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.6vmin 2vmin;
+  margin: 1.5vmin 0 0;
+  min-width: min(80vw, 900px);
+  text-align: left;
+}
+
+.d-payment dd {
+  margin: 0;
+  text-align: right;
+}
+
+.d-payment dt {
+  color: var(--d-muted);
+}
+
+/* What the customer gets back stands out. */
+.d-payment .d-change {
+  font-size: 1.4em;
+  font-weight: 800;
+  color: var(--d-accent);
+}
+
+.d-offline {
+  position: absolute;
+  left: 50%;
+  bottom: 2vmin;
+  transform: translateX(-50%);
+  padding: 0.6em 1.2em;
+  border-radius: 999px;
+  background: #7c2d12;
+  font-size: 0.7em;
+}
+
+.d-fullscreen {
+  position: absolute;
+  right: 1.5vmin;
+  top: 1.5vmin;
+  padding: 0.5em 1em;
+  border: 1px solid var(--d-border);
+  border-radius: 999px;
+  background: var(--d-card);
+  color: var(--d-muted);
+  font: inherit;
+  font-size: 0.6em;
+  cursor: pointer;
+}
+
+/* Until the first tap: the screen would go dark otherwise. */
+.d-wake {
+  position: absolute;
+  left: 50%;
+  top: 1.5vmin;
+  transform: translateX(-50%);
+  padding: 0.5em 1.2em;
+  border-radius: 999px;
+  background: var(--d-accent);
+  color: #0b1220;
+  font-size: 0.7em;
+  font-weight: 600;
+  pointer-events: none;
+}

@@ -1,5 +1,5 @@
 import { formatArticleCode } from "../articleCode";
-import { formatChf } from "../money/change";
+import { formatChf, formatItemPrice } from "../money/change";
 import { closingLines, formatSaleTimestamp, lineDiscountNote, saleDiscountLabel, vatLabel } from "../saleText";
 import { logoImageLine } from "./logo";
 import { DOTS_PER_CHARACTER, printsImages } from "../../types/receiptPrinter";
@@ -73,7 +73,9 @@ export async function saleReceiptDocument(
     const discountNote = lineDiscountNote(item);
     if (discountNote) lines.push(text(`  ${discountNote}`));
     if (item.note) lines.push(text(`  ${item.note}`));
-    lines.push(columns(`  ${item.quantity} x ${formatChf(item.unitPriceCents)}`, formatChf(item.lineTotalCents)));
+    lines.push(
+      columns(`  ${item.quantity} x ${formatItemPrice(item.unitPriceCents)}`, formatItemPrice(item.lineTotalCents)),
+    );
   }
   lines.push({ kind: "separator" });
 

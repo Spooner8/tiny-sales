@@ -23,10 +23,13 @@ pub enum DeviceKind {
     Phone,
     /// Another computer running this app on the main till's data.
     Computer,
+    /// Shows the customer the sale of one till (`PairedDevice::till_id`).
+    Display,
 }
 
-/// A phone or computer connected to this computer, the main till. Kept in the
-/// config file, so connections survive a restart of the main till.
+/// A phone, computer or customer display connected to this computer, the
+/// main till. Kept in the config file, so connections survive a restart of
+/// the main till.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PairedDevice {
@@ -39,14 +42,18 @@ pub struct PairedDevice {
     pub paired_at: u64,
     /// Unix seconds: the last sale sent by a phone, the last request of a computer.
     pub last_active_at: u64,
+    /// For a customer display: the till whose sale it shows (`MAIN_TILL_ID`
+    /// or a connected computer's id), and no other.
+    #[serde(default)]
+    pub till_id: Option<String>,
 }
 
 impl PairedDevice {
-    /// When a phone's connection runs out; a computer's never does.
+    /// When a phone's connection runs out; a computer's or display's never does.
     pub fn expires_at(&self) -> Option<u64> {
         match self.kind {
             DeviceKind::Phone => Some(self.last_active_at + SESSION_SECONDS),
-            DeviceKind::Computer => None,
+            DeviceKind::Computer | DeviceKind::Display => None,
         }
     }
 
@@ -109,21 +116,10 @@ pub struct DeviceInfo {
     pub name: String,
     pub paired_at: u64,
     pub last_active_at: u64,
-    /// None for a computer: it stays until disconnected.
+    /// None for a computer or display: it stays until disconnected.
     pub expires_at: Option<u64>,
-}
-
-impl From<&PairedDevice> for DeviceInfo {
-    fn from(device: &PairedDevice) -> Self {
-        Self {
-            id: device.id.clone(),
-            kind: device.kind,
-            name: device.name.clone(),
-            paired_at: device.paired_at,
-            last_active_at: device.last_active_at,
-            expires_at: device.expires_at(),
-        }
-    }
+    /// For a customer display: the name of its till.
+    pub till_name: Option<String>,
 }
 
 /// This computer as the main till, for the settings.
@@ -301,4 +297,52 @@ pub struct RemoteCall {
     pub command: String,
     #[serde(default)]
     pub args: serde_json::Value,
+}
+
+// ----- Customer displays -----
+
+/// The address a customer display opens to connect to a till.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayLink {
+    pub adapter: String,
+    pub ip: String,
+    pub url: String,
+}
+
+/// A code connecting one display to the till that asked for it; it works
+/// once and only for a few minutes.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayPairing {
+    pub links: Vec<DisplayLink>,
+    pub expires_at: u64,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayPairingInput {
+    pub secret: String,
+    pub name: String,
+}
+
+/// What a display shows besides the sale.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplaySession {
+    pub shop_name: String,
+    /// As a data URL.
+    pub logo: Option<String>,
+    pub till_name: String,
+    /// The thank-you line of the checkout, shown after a sale.
+    pub thanks: String,
+}
+
+/// What the till shows its customer now, as its frontend describes it; the
+/// version counts the changes, so a display only waits for newer ones.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DisplayUpdate {
+    pub version: u64,
+    pub state: serde_json::Value,
 }

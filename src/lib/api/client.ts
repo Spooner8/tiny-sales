@@ -77,7 +77,10 @@ function changesSharedData(command: string): boolean {
     !LOCAL_COMMANDS.has(command) &&
     !/^(list|get|preview)_/.test(command) &&
     command !== "save_open_sale" &&
-    command !== "delete_open_sale"
+    command !== "delete_open_sale" &&
+    // The customer display changes with every scan and concerns its till only.
+    command !== "publish_customer_display" &&
+    command !== "customer_display_pairing"
   );
 }
 

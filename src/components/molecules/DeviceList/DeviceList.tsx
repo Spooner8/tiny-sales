@@ -27,7 +27,10 @@ export function DeviceList({ devices, disconnecting, onDisconnect }: DeviceListP
         {devices.map((device) => (
           <tr key={device.id}>
             <td>{device.name}</td>
-            <td>{DEVICE_KIND_LABELS[device.kind]}</td>
+            <td>
+              {DEVICE_KIND_LABELS[device.kind]}
+              {device.tillName && <span className="muted"> an «{device.tillName}»</span>}
+            </td>
             <td>{formatDeviceTime(device.pairedAt)}</td>
             <td>{formatDeviceTime(device.lastActiveAt)}</td>
             <td>{device.expiresAt === null ? "erst beim Trennen" : formatDeviceTime(device.expiresAt)}</td>

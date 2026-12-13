@@ -34,7 +34,19 @@ pub async fn status(app: &AppHandle) -> SharingStatus {
         port: sharing.port,
         addresses: if running { network::network_addresses(sharing.port, &sharing.phone_secret) } else { Vec::new() },
         computer_code: hub.computer_code(),
-        devices: sharing.devices.iter().map(DeviceInfo::from).collect(),
+        devices: sharing
+            .devices
+            .iter()
+            .map(|device| DeviceInfo {
+                id: device.id.clone(),
+                kind: device.kind,
+                name: device.name.clone(),
+                paired_at: device.paired_at,
+                last_active_at: device.last_active_at,
+                expires_at: device.expires_at(),
+                till_name: device.till_id.as_deref().map(|till| super::display::till_name(app, till)),
+            })
+            .collect(),
     }
 }
 
