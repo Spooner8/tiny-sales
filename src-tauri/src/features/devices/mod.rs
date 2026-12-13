@@ -4,6 +4,7 @@
 
 pub mod client;
 pub mod commands;
+pub mod display;
 pub mod hub;
 pub mod model;
 pub mod network;

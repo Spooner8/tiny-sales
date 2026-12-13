@@ -158,6 +158,8 @@ pub fn run() {
             features::devices::commands::new_computer_code,
             features::devices::commands::renew_phone_code,
             features::devices::commands::announce_change,
+            features::devices::commands::customer_display_pairing,
+            features::devices::commands::publish_customer_display,
             features::devices::commands::get_remote_status,
             features::devices::commands::connect_to_main,
             features::devices::commands::disconnect_from_main,

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { Button } from "../../atoms/Button";
 import { ReceiptSlip } from "../../molecules/ReceiptSlip";
 import { formatArticleCode } from "../../../lib/articleCode";
-import { formatChf } from "../../../lib/money/change";
+import { formatChf, formatItemPrice } from "../../../lib/money/change";
 import { applyPrintPageStyle, documentAssetsLoaded } from "../../../lib/printPage";
 import { closingLines, formatSaleTimestamp, lineDiscountNote, saleDiscountLabel, vatLabel } from "../../../lib/saleText";
 import { formatReceiptNumber, PAYMENT_METHOD_LABELS } from "../../../types/sale";
@@ -163,8 +163,8 @@ export function Receipt({ sale, company, paperSize, printAutomatically, onNewSal
                     {item.note && <span className="receipt-item-note">{item.note}</span>}
                   </td>
                   <td className="receipt-num">{item.quantity}</td>
-                  <td className="receipt-num">{formatChf(item.unitPriceCents)}</td>
-                  <td className="receipt-num">{formatChf(item.lineTotalCents)}</td>
+                  <td className="receipt-num">{formatItemPrice(item.unitPriceCents)}</td>
+                  <td className="receipt-num">{formatItemPrice(item.lineTotalCents)}</td>
                 </tr>
               ))}
             </tbody>

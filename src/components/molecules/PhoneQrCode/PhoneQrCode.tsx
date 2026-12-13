@@ -6,13 +6,15 @@ import type { NetworkAddress } from "../../../types/devices";
 
 export interface PhoneQrCodeProps {
   addresses: NetworkAddress[];
+  /** What to do with it; by default how a phone connects. */
+  hint?: string;
 }
 
 /**
  * The QR code phones scan to connect. A computer in several networks (e.g.
  * WLAN and cable) has an address in each; the phone needs the one of its own.
  */
-export function PhoneQrCode({ addresses }: PhoneQrCodeProps) {
+export function PhoneQrCode({ addresses, hint }: PhoneQrCodeProps) {
   const [selected, setSelected] = useState(0);
   const address = addresses[selected] ?? addresses[0];
 
@@ -28,7 +30,7 @@ export function PhoneQrCode({ addresses }: PhoneQrCodeProps) {
     <div className="phone-qr">
       <QRCodeSVG value={address.phoneUrl} size={220} marginSize={2} className="phone-qr-code" />
       <div className="phone-qr-details">
-        <p>Mit der Kamera des Handys scannen. Das Handy muss im gleichen WLAN sein wie dieser Computer.</p>
+        <p>{hint ?? "Mit der Kamera des Handys scannen. Das Handy muss im gleichen WLAN sein wie dieser Computer."}</p>
         {addresses.length > 1 && (
           <Select
             aria-label="Netzwerk"

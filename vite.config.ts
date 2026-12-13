@@ -9,11 +9,12 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
-  // Two pages: the app (index.html) and the page phones open from the main
-  // till (mobile.html, served by src-tauri/src/features/devices/server.rs).
+  // Three pages: the app (index.html), and the pages phones (mobile.html)
+  // and customer displays (display.html) open from the main till, served by
+  // src-tauri/src/features/devices/server.rs.
   build: {
     rollupOptions: {
-      input: { main: "index.html", mobile: "mobile.html" },
+      input: { main: "index.html", mobile: "mobile.html", display: "display.html" },
     },
   },
 
