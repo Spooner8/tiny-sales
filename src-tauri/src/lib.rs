@@ -99,6 +99,7 @@ pub fn run() {
             features::article::commands::update_article,
             features::article::commands::create_article_variants,
             features::article::commands::deactivate_article,
+            features::article::commands::set_article_favorites,
             features::product_subgroup::commands::list_product_subgroups,
             features::product_subgroup::commands::create_product_subgroup,
             features::product_subgroup::commands::update_product_subgroup,

@@ -24,6 +24,7 @@ struct ArticleRow {
     stock: i64,
     active: bool,
     discontinued: bool,
+    favorite_position: Option<i64>,
     discount_percent: f64,
     created_at: String,
     updated_at: String,
@@ -87,6 +88,7 @@ impl ArticleRow {
             stock: self.stock,
             active: self.active,
             discontinued: self.discontinued,
+            favorite_position: self.favorite_position,
             created_at: self.created_at,
             updated_at: self.updated_at,
             total_price_cents,
@@ -105,7 +107,7 @@ impl ArticleRow {
 
 const SELECT_FROM: &str = "SELECT article.id, article.code, article.name, article.product_group_id, article.product_subgroup_id,
             article.internal_number, article.description, article.is_finishing, article.price_cents, article.stock,
-            article.active, article.discontinued, article.discount_percent, article.created_at, article.updated_at,
+            article.active, article.discontinued, article.favorite_position, article.discount_percent, article.created_at, article.updated_at,
             article.variant_group_id, article_variant_group.base_name as variant_base_name,
             (SELECT origin.code FROM article origin
              WHERE origin.variant_group_id = article.variant_group_id
@@ -782,10 +784,30 @@ impl ArticleRepository {
     }
 
     pub async fn deactivate(pool: &SqlitePool, id: i64) -> Result<(), AppError> {
-        sqlx::query("UPDATE article SET active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
-            .bind(id)
-            .execute(pool)
+        // An article no longer sold doesn't keep a place among the favorites.
+        sqlx::query(
+            "UPDATE article SET active = 0, favorite_position = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Replaces the favorites: the articles get the places 0, 1, ... in this order.
+    pub async fn set_favorites(pool: &SqlitePool, article_ids: &[i64]) -> Result<(), AppError> {
+        let mut tx = pool.begin().await?;
+        sqlx::query("UPDATE article SET favorite_position = NULL WHERE favorite_position IS NOT NULL")
+            .execute(&mut *tx)
             .await?;
+        for (position, id) in article_ids.iter().enumerate() {
+            sqlx::query("UPDATE article SET favorite_position = ? WHERE id = ?")
+                .bind(position as i64)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
         Ok(())
     }
 }

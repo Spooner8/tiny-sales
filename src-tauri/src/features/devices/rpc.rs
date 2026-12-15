@@ -88,6 +88,7 @@ offered! {
     article::update_article(input);
     article::create_article_variants(input);
     article::deactivate_article(id);
+    article::set_article_favorites(article_ids);
     product_subgroup::list_product_subgroups();
     product_subgroup::create_product_subgroup(input);
     product_subgroup::update_product_subgroup(input);
