@@ -34,6 +34,7 @@ export function LabelPagePreview({ config, pages }: LabelPagePreviewProps) {
     "--label-gap": `${metrics.gapMm}mm`,
     "--label-qr-size": `${metrics.qrSizeMm}mm`,
     "--label-font-size": `${metrics.fontSizeMm}mm`,
+    "--label-sheet-height": `${page.height}mm`,
   } as CSSProperties;
 
   return (

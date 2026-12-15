@@ -10,7 +10,7 @@ use crate::error::AppError;
 use crate::features::article::model::Article;
 use crate::features::article::service::ArticleService;
 use crate::features::company_profile::service::CompanyProfileService;
-use crate::features::open_sale::model::OpenSale;
+use crate::features::open_sale::model::{OpenSale, PreparedOpenSaleItem};
 use crate::features::open_sale::service::OpenSaleService;
 use crate::state::AppState;
 
@@ -22,6 +22,12 @@ use super::model::{
 
 const MAX_QUANTITY: i64 = 9999;
 const MAX_LABEL_LENGTH: usize = 60;
+const MAX_NOTE_LENGTH: usize = 200;
+
+/// Trimmed and cut to the length the phone page allows.
+fn cleaned(text: Option<&str>, max_length: usize) -> String {
+    text.unwrap_or_default().trim().chars().take(max_length).collect()
+}
 
 pub async fn session(app: &AppHandle, device: &PairedDevice) -> Result<PhoneSession, AppError> {
     let state = app.state::<AppState>();
@@ -64,25 +70,32 @@ pub async fn sellable_articles(pool: &SqlitePool) -> Result<Vec<PhoneArticle>, A
         .collect())
 }
 
-/// Checks the sale and opens it as a tab; lines of the same article are added up.
+/// Checks the sale and opens it as a tab; lines of the same article are added
+/// up (the page sends one per article) and keep the first note.
 pub async fn open_phone_sale(pool: &SqlitePool, input: &PhoneSale) -> Result<OpenSale, AppError> {
-    let mut quantities: Vec<(i64, i64)> = Vec::new();
+    let mut items: Vec<PreparedOpenSaleItem> = Vec::new();
     for item in &input.items {
         if item.quantity <= 0 || item.quantity > MAX_QUANTITY {
             return Err(AppError::Validation(format!("Menge muss zwischen 1 und {MAX_QUANTITY} liegen")));
         }
-        match quantities.iter_mut().find(|(article_id, _)| *article_id == item.article_id) {
-            Some((_, quantity)) => *quantity = (*quantity + item.quantity).min(MAX_QUANTITY),
-            None => quantities.push((item.article_id, item.quantity)),
+        let note = cleaned(item.note.as_deref(), MAX_NOTE_LENGTH);
+        match items.iter_mut().find(|known| known.article_id == item.article_id) {
+            Some(known) => {
+                known.quantity = (known.quantity + item.quantity).min(MAX_QUANTITY);
+                if known.note.is_empty() {
+                    known.note = note;
+                }
+            }
+            None => items.push(PreparedOpenSaleItem { article_id: item.article_id, quantity: item.quantity, note }),
         }
     }
-    if quantities.is_empty() {
+    if items.is_empty() {
         return Err(AppError::Validation("Der Verkauf enthält keine Artikel".into()));
     }
     let articles: HashMap<i64, Article> =
         ArticleService::list(pool).await?.into_iter().map(|article| (article.id, article)).collect();
-    for (article_id, _) in &quantities {
-        match articles.get(article_id) {
+    for item in &items {
+        match articles.get(&item.article_id) {
             Some(article) if is_sellable(article) => {}
             Some(article) => {
                 return Err(AppError::Validation(format!("«{}» kann an der Kasse nicht verkauft werden", article.name)));
@@ -90,12 +103,8 @@ pub async fn open_phone_sale(pool: &SqlitePool, input: &PhoneSale) -> Result<Ope
             None => return Err(AppError::Validation("Ein Artikel gibt es nicht mehr".into())),
         }
     }
-    let label = input
-        .label
-        .as_deref()
-        .map(|label| label.trim().chars().take(MAX_LABEL_LENGTH).collect::<String>())
-        .filter(|label| !label.is_empty());
-    OpenSaleService::open_prepared(pool, label, &quantities).await
+    let label = Some(cleaned(input.label.as_deref(), MAX_LABEL_LENGTH)).filter(|label| !label.is_empty());
+    OpenSaleService::open_prepared(pool, label, items).await
 }
 
 /// Opens the sale as a tab at every till, each with a notice: whoever is
@@ -147,7 +156,10 @@ mod tests {
     fn sale(items: &[(i64, i64)]) -> PhoneSale {
         PhoneSale {
             label: Some("  Meier ".into()),
-            items: items.iter().map(|&(article_id, quantity)| PhoneSaleItem { article_id, quantity }).collect(),
+            items: items
+                .iter()
+                .map(|&(article_id, quantity)| PhoneSaleItem { article_id, quantity, note: None })
+                .collect(),
         }
     }
 
@@ -167,6 +179,24 @@ mod tests {
 
             // The next one takes the next free tab number.
             assert_eq!(open_phone_sale(&pool, &sale(&[(1, 1)])).await.unwrap().number, 2);
+        });
+    }
+
+    #[test]
+    fn a_phone_sale_brings_its_notes() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let pool = pool().await;
+            // As the page sends it.
+            let input: PhoneSale = serde_json::from_str(
+                r#"{"label":null,"items":[{"articleId":1,"quantity":1,"note":"  Name: Lena "}]}"#,
+            )
+            .unwrap();
+            assert_eq!(open_phone_sale(&pool, &input).await.unwrap().items[0].note, "Name: Lena");
+
+            // A page loaded before the update doesn't know notes.
+            let input: PhoneSale =
+                serde_json::from_str(r#"{"label":null,"items":[{"articleId":1,"quantity":1}]}"#).unwrap();
+            assert_eq!(open_phone_sale(&pool, &input).await.unwrap().items[0].note, "");
         });
     }
 

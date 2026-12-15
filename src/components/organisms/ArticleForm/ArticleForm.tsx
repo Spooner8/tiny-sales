@@ -7,6 +7,7 @@ import { Input } from "../../atoms/Input";
 import { Select } from "../../atoms/Select";
 import { Textarea } from "../../atoms/Textarea";
 import { FormField } from "../../molecules/FormField";
+import { SearchDropdown } from "../../molecules/SearchDropdown";
 import { formatArticleReference, matchesArticleSearch } from "../../../lib/articleCode";
 import {
   fitsStructure,
@@ -274,9 +275,7 @@ export function ArticleForm({
 
   const componentMatches =
     componentQuery.trim().length > 0
-      ? selectableArticles
-          .filter((a) => !(a.id in componentPrices) && matchesArticleSearch(a, componentQuery))
-          .slice(0, 6)
+      ? selectableArticles.filter((a) => !(a.id in componentPrices) && matchesArticleSearch(a, componentQuery))
       : [];
 
   const basePriceCents = chfStringToCents(price);
@@ -802,25 +801,22 @@ export function ArticleForm({
           </div>
         )}
 
-        <Input
+        <SearchDropdown
           value={componentQuery}
-          onChange={(e) => setComponentQuery(e.target.value)}
+          onChange={setComponentQuery}
           placeholder="Veredelung suchen und hinzufügen..."
-        />
-        {componentMatches.length > 0 && (
-          <ul className="article-picker-results">
-            {componentMatches.map((article) => (
-              <li key={article.id} className="article-picker-result">
-                <span>
-                  {article.name} <span className="muted">({formatArticleReference(article)})</span>
-                </span>
-                <Button type="button" variant="secondary" size="sm" onClick={() => addComponent(article)}>
-                  Hinzufügen
-                </Button>
-              </li>
-            ))}
-          </ul>
-        )}
+        >
+          {componentMatches.map((article) => (
+            <li key={article.id} className="article-picker-result">
+              <span>
+                {article.name} <span className="muted">({formatArticleReference(article)})</span>
+              </span>
+              <Button type="button" variant="secondary" size="sm" onClick={() => addComponent(article)}>
+                Hinzufügen
+              </Button>
+            </li>
+          ))}
+        </SearchDropdown>
         {componentQuery.trim() && componentMatches.length === 0 && (
           <p className="muted">Keine passende Veredelung. Nur Artikel mit „Veredelung“ können zugeordnet werden.</p>
         )}

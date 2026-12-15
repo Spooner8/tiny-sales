@@ -4,13 +4,19 @@ use crate::error::AppError;
 use crate::features::article::repository::ArticleRepository;
 use crate::features::company_profile::repository::CompanyProfileRepository;
 use crate::features::customer::repository::CustomerRepository;
+use crate::features::customer_order::repository::CustomerOrderRepository;
 use crate::money;
 
 use super::model::{
     ArticleRevenue, DailyRevenue, NewSale, PaymentMethod, PreparedSale, PreparedSaleItem,
-    LineDiscountInput, ProductGroupRevenue, SaleDiscountInput, SaleListEntry, SaleWithItems,
+    LineDiscountInput, ProductGroupRevenue, SaleDeliveryNote, SaleDiscountInput, SaleListEntry, SaleWithItems,
 };
 use super::repository::SaleRepository;
+
+/// None for an empty text.
+fn trimmed(text: Option<&str>) -> Option<String> {
+    text.map(str::trim).filter(|text| !text.is_empty()).map(String::from)
+}
 
 /// Business rules for sales: price lookup at sale time, change calculation,
 /// persisting the sale and decrementing stock.
@@ -51,7 +57,7 @@ impl SaleService {
                 line_discount_kind,
                 line_discount_value,
                 discount_cents: 0,
-                note: None,
+                note: trimmed(item.note.as_deref()),
                 options: None,
             });
         }
@@ -65,6 +71,7 @@ impl SaleService {
             vat_rate_percent,
         )?;
         prepared.pickup_number = input.pickup_number;
+        prepared.label = trimmed(input.label.as_deref());
         prepared.open_sale_id = input.open_sale_id;
         SaleRepository::create(pool, &prepared).await
     }
@@ -112,6 +119,7 @@ impl SaleService {
             vat_rate_percent,
             vat_cents: money::vat_included(totals.total_cents, vat_rate_percent),
             pickup_number: None,
+            label: None,
             open_sale_id: None,
             items,
         })
@@ -246,6 +254,21 @@ impl SaleService {
         }
         SaleRepository::set_customer(pool, id, customer_id).await?;
         Self::get(pool, id).await
+    }
+
+    /// The sale with what its delivery note shows besides: the customer's
+    /// address, if there is one, and the note on the order it completed.
+    pub async fn delivery_note(pool: &SqlitePool, id: i64) -> Result<SaleDeliveryNote, AppError> {
+        let SaleWithItems { sale, items } = Self::get(pool, id).await?;
+        let customer = match sale.customer_id {
+            Some(customer_id) => CustomerRepository::find_by_id(pool, customer_id).await?,
+            None => None,
+        };
+        let order_note = match sale.customer_order_id {
+            Some(order_id) => CustomerOrderRepository::find(pool, order_id).await?.and_then(|(order, _)| order.note),
+            None => None,
+        };
+        Ok(SaleDeliveryNote { sale, items, customer, order_note })
     }
 
     pub async fn revenue_by_day(pool: &SqlitePool, from: &str, to: &str) -> Result<Vec<DailyRevenue>, AppError> {

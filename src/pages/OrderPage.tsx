@@ -288,11 +288,11 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
   }
 
   /** Always shows the order as saved: unsaved changes are saved first. */
-  async function openConfirmation() {
+  async function openDocument(to: "/orders/$orderId/confirmation" | "/orders/$orderId/delivery-note") {
     const current = dirty ? await save() : order;
     if (!current) return;
     leavingRef.current = true;
-    void navigate({ to: "/orders/$orderId/confirmation", params: { orderId: String(current.id) } });
+    void navigate({ to, params: { orderId: String(current.id) } });
   }
 
   async function handleDelete() {
@@ -327,9 +327,22 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
         action={
           <div className="page-header-actions">
             {order && (
-              <Button variant="secondary" disabled={busy} onClick={() => void openConfirmation()}>
-                Auftragsbestätigung
-              </Button>
+              <>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void openDocument("/orders/$orderId/confirmation")}
+                >
+                  Auftragsbestätigung
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={busy}
+                  onClick={() => void openDocument("/orders/$orderId/delivery-note")}
+                >
+                  Lieferschein
+                </Button>
+              </>
             )}
             <Button variant="secondary" onClick={() => void navigate({ to: "/orders" })}>
               Zur Übersicht
@@ -415,7 +428,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
         onRemove={completed ? undefined : (key) => changeLines((prev) => prev.filter((l) => l.key !== key))}
       />
 
-      <FormField label="Notiz zum Auftrag (auf Auftragsbestätigung und Rechnung)" htmlFor="order-note">
+      <FormField label="Notiz zum Auftrag (auf Auftragsbestätigung, Lieferschein und Rechnung)" htmlFor="order-note">
         <Textarea
           id="order-note"
           value={note}

@@ -37,21 +37,33 @@ function resolveChar(event: KeyboardEvent): string | null {
   return null;
 }
 
+/** A text field and what was in it before a burst of keystrokes. */
+interface FieldSnapshot {
+  el: HTMLInputElement | HTMLTextAreaElement;
+  value: string;
+}
+
+function focusedField(): FieldSnapshot | null {
+  const el = document.activeElement;
+  if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return null;
+  return { el, value: el.value };
+}
+
 /**
  * The first couple of characters of a burst can land in whatever text input
  * is focused before the detector is confident it's a scan (and once
  * confirmed, the Enter keystroke that would normally clear that field via
  * its own submit handler gets intercepted instead). Once a scan is
- * confirmed, wipe any such leftovers from the currently focused field so it
- * doesn't show stray characters. Uses the native value setter + a real
- * `input` event so React's controlled-input state picks up the change.
+ * confirmed, the field gets back what was in it before, so it doesn't show
+ * stray characters and a note typed just before the scan isn't lost. Uses
+ * the native value setter + a real `input` event so React's controlled-input
+ * state picks up the change.
  */
-function clearFocusedTextInput() {
-  const el = document.activeElement;
-  if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLTextAreaElement)) return;
+function restoreField({ el, value }: FieldSnapshot) {
+  if (!el.isConnected || el.value === value) return;
   const prototype = el instanceof HTMLTextAreaElement ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
   const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
-  setter?.call(el, "");
+  setter?.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
@@ -70,6 +82,7 @@ export function useBarcodeScanner(onScan: (code: string) => void, enabled = true
   const fastGapCountRef = useRef(0);
   const isScanningRef = useRef(false);
   const idleTimerRef = useRef<number | undefined>(undefined);
+  const fieldRef = useRef<FieldSnapshot | null>(null);
 
   useEffect(() => {
     if (!enabled) return;
@@ -86,7 +99,7 @@ export function useBarcodeScanner(onScan: (code: string) => void, enabled = true
       const wasScanning = isScanningRef.current;
       reset();
       if (wasScanning && code.length >= MIN_LENGTH) {
-        clearFocusedTextInput();
+        if (fieldRef.current) restoreField(fieldRef.current);
         onScan(code);
       }
     }
@@ -128,6 +141,8 @@ export function useBarcodeScanner(onScan: (code: string) => void, enabled = true
       // for punctuation keys that would otherwise start a dead-key
       // composition and swallow the keystrokes that follow.
       if (isScanningRef.current) event.preventDefault();
+      // Keydown comes before the character is in the field.
+      if (bufferRef.current === "") fieldRef.current = focusedField();
       bufferRef.current += char;
       scheduleIdleFinalize();
     }

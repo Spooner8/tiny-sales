@@ -5,6 +5,7 @@ import { Badge } from "../../atoms/Badge";
 import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
 import { PriceTag } from "../../molecules/PriceTag";
+import { SearchDropdown } from "../../molecules/SearchDropdown";
 import { VariantChooser } from "../VariantChooser";
 import { findArticleByCode, formatArticleReference, matchesArticleSearch } from "../../../lib/articleCode";
 import { isBaseArticle, sharedValues, variantProducts } from "../../../lib/articleVariant";
@@ -95,7 +96,7 @@ export function ArticlePicker({
   }
   // Searching with "*" (e.g. "Arden*M*Schwarz") also lists the matching
   // variants themselves, right after their product, for adding them directly.
-  const listed: Entry[] = query.includes("*")
+  const matches: Entry[] = query.includes("*")
     ? entries.flatMap((entry) =>
         entry.kind === "product"
           ? [
@@ -107,7 +108,6 @@ export function ArticlePicker({
           : [entry],
       )
     : entries;
-  const matches = listed.slice(0, 12);
 
   function choose(product: VariantProduct, matched: Article[]) {
     // What the search narrowed down to is picked already, e.g. "Arden*M".
@@ -132,43 +132,39 @@ export function ArticlePicker({
       </form>
       {codeError && <p className="field-error">{codeError}</p>}
 
-      <Input
+      <SearchDropdown
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={setQuery}
         placeholder="Artikel suchen (Name, Art-Nr. oder Interne Nr.)..."
-      />
-
-      {matches.length > 0 && (
-        <ul className="article-picker-results">
-          {matches.map((entry) =>
-            entry.kind === "product" ? (
-              <li key={`product-${entry.product.variantGroupId}`} className="article-picker-result">
-                <span>
-                  {entry.product.baseName}{" "}
-                  <span className="muted">
-                    ·{" "}
-                    {entry.product.variants.length === 1 ? "1 Variante" : `${entry.product.variants.length} Varianten`}{" "}
-                    ({entry.product.dimensions.map((d) => d.name).join(", ")})
-                  </span>
+      >
+        {matches.map((entry) =>
+          entry.kind === "product" ? (
+            <li key={`product-${entry.product.variantGroupId}`} className="article-picker-result">
+              <span>
+                {entry.product.baseName}{" "}
+                <span className="muted">
+                  ·{" "}
+                  {entry.product.variants.length === 1 ? "1 Variante" : `${entry.product.variants.length} Varianten`}{" "}
+                  ({entry.product.dimensions.map((d) => d.name).join(", ")})
                 </span>
-                <Button type="button" variant="secondary" onClick={() => choose(entry.product, entry.matched)}>
-                  Variante wählen
-                </Button>
-              </li>
-            ) : (
-              <ArticleResult
-                key={entry.article.id}
-                article={entry.article}
-                stock={showStock ? { reserved: reserved?.get(entry.article.id) ?? 0 } : null}
-                onAdd={() => {
-                  onAdd(entry.article);
-                  setQuery("");
-                }}
-              />
-            ),
-          )}
-        </ul>
-      )}
+              </span>
+              <Button type="button" variant="secondary" onClick={() => choose(entry.product, entry.matched)}>
+                Variante wählen
+              </Button>
+            </li>
+          ) : (
+            <ArticleResult
+              key={entry.article.id}
+              article={entry.article}
+              stock={showStock ? { reserved: reserved?.get(entry.article.id) ?? 0 } : null}
+              onAdd={() => {
+                onAdd(entry.article);
+                setQuery("");
+              }}
+            />
+          ),
+        )}
+      </SearchDropdown>
 
       {choosing && (
         <VariantChooser

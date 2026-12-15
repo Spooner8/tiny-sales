@@ -5,6 +5,7 @@ import type {
   NewSale,
   NewSaleReturn,
   ProductGroupRevenue,
+  SaleDeliveryNote,
   SaleListEntry,
   SaleReturnWithItems,
   SaleWithItems,
@@ -14,6 +15,7 @@ export const saleApi = {
   create: (input: NewSale) => invokeCommand<SaleWithItems>("create_sale", { input }),
   list: (from: string, to: string) => invokeCommand<SaleListEntry[]>("list_sales", { from, to }),
   get: (id: number) => invokeCommand<SaleWithItems>("get_sale", { id }),
+  getDeliveryNote: (id: number) => invokeCommand<SaleDeliveryNote>("get_sale_delivery_note", { id }),
   setCustomer: (id: number, customerId: number | null) =>
     invokeCommand<SaleWithItems>("set_sale_customer", { id, customerId }),
   createReturn: (input: NewSaleReturn) => invokeCommand<SaleReturnWithItems>("create_sale_return", { input }),

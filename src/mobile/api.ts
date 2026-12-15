@@ -82,6 +82,6 @@ export async function pair(secret: string, name: string): Promise<void> {
 export const phoneApi = {
   session: () => request<PhoneSession>("/api/phone/session"),
   articles: () => request<PhoneArticle[]>("/api/phone/articles"),
-  sendSale: (sale: { label: string | null; items: { articleId: number; quantity: number }[] }) =>
+  sendSale: (sale: { label: string | null; items: { articleId: number; quantity: number; note: string | null }[] }) =>
     request<PhoneSaleSent>("/api/phone/sales", { method: "POST", body: JSON.stringify(sale) }),
 };
