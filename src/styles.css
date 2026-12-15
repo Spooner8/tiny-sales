@@ -400,6 +400,28 @@
   gap: 4px;
 }
 
+.app-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-nav-group + .app-nav-group {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in oklch, var(--sidebar-foreground) 15%, transparent);
+}
+
+.app-nav-group-label {
+  padding: 0 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sidebar-foreground);
+  opacity: 0.65;
+}
+
 .app-nav-spacer {
   flex: 1;
 }
@@ -1232,6 +1254,193 @@
   white-space: nowrap;
 }
 
+/* The inputs on the left, the favorites in the free space on the right. */
+.checkout-top {
+  display: grid;
+  grid-template-columns: minmax(300px, 560px) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+  margin-bottom: 24px;
+}
+
+.checkout-top .article-picker {
+  margin-bottom: 0;
+}
+
+@media (max-width: 1100px) {
+  .checkout-top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.favorite-grid-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.favorite-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: 92px;
+  gap: 8px;
+  width: 100%;
+}
+
+.favorite-tile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: var(--shadow-soft);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+
+.favorite-tile:hover {
+  border-color: var(--primary);
+}
+
+.favorite-tile:active {
+  background: var(--accent);
+}
+
+.favorite-tile-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.favorite-tile-price {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--primary-text);
+}
+
+.favorite-tile-stock {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.favorite-tile-stock-low {
+  color: var(--destructive);
+  font-weight: 600;
+}
+
+.favorite-tile-empty {
+  align-items: center;
+  justify-content: center;
+  border-style: dashed;
+  background: none;
+  box-shadow: none;
+  font-size: 22px;
+  color: var(--muted-foreground);
+}
+
+.favorite-star-on {
+  fill: var(--primary);
+  color: var(--primary);
+}
+
+/* Room for the results of the search to open over the list instead of making the window scroll. */
+.favorites-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: min(620px, calc(100vh - 140px));
+}
+
+.favorites-editor .form-actions {
+  margin-top: auto;
+}
+
+.favorites-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.favorites-editor-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.favorites-editor-position {
+  width: 20px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+}
+
+.favorites-editor-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Under the cart: the total and one large button per payment method. */
+.checkout-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px 24px;
+  padding: 14px 20px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-soft);
+}
+
+.checkout-bar-total {
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+}
+
+.checkout-bar-total span {
+  font-size: 13px;
+  color: var(--muted-foreground);
+}
+
+.checkout-bar-total strong {
+  font-size: 24px;
+  color: var(--primary-text);
+}
+
+.checkout-bar-methods {
+  display: flex;
+  flex: 1;
+  gap: 10px;
+}
+
+.checkout-bar-methods > button {
+  flex: 1;
+  max-width: 200px;
+}
+
 .open-sale-meta {
   max-width: 780px;
   margin-bottom: 10px;
@@ -1266,6 +1475,58 @@
   border-radius: var(--radius-lg);
   padding: 10px;
   box-shadow: var(--shadow-soft);
+}
+
+/* The results lie over the content below instead of pushing it down. Their
+   height is limited to a number of rows in SearchDropdown. */
+.search-dropdown {
+  position: relative;
+}
+
+.search-dropdown-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: var(--shadow-soft-lg);
+}
+
+/* The standard scrollbar paints a square strip over the rounded corners. This
+   one has no background and ends before the rounding. */
+.search-dropdown-results::-webkit-scrollbar,
+.modal::-webkit-scrollbar {
+  width: 14px;
+}
+
+.search-dropdown-results::-webkit-scrollbar-track,
+.modal::-webkit-scrollbar-track {
+  margin-block: var(--radius-lg);
+  background: transparent;
+}
+
+.search-dropdown-results::-webkit-scrollbar-thumb,
+.modal::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 35%, transparent);
+  background-clip: padding-box;
+}
+
+.search-dropdown-results::-webkit-scrollbar-thumb:hover,
+.modal::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklch, var(--foreground) 55%, transparent);
+}
+
+.search-dropdown-results > li {
+  flex-shrink: 0;
+}
+
+.search-dropdown-more {
+  padding: 6px 4px;
+  font-size: 13px;
 }
 
 /* Name, price and button in fixed columns, so the prices line up. */
@@ -1373,6 +1634,24 @@
 
 .cart-table {
   margin-bottom: 24px;
+}
+
+.cart-note-button {
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: middle;
+  color: var(--muted-foreground);
+}
+
+/* The note belongs to the article above it: no line in between. */
+.data-table .cart-row-with-note td {
+  border-bottom: none;
+}
+
+.data-table .cart-note-row td {
+  padding-top: 0;
 }
 
 .cart-quantity {
@@ -2188,12 +2467,16 @@
   .label-sheet {
     border: none;
     box-shadow: none;
-    /* A fixed page-height sheet can round past the printable area and push
-       an empty page; the @page size already defines the paper. */
-    height: auto !important;
+    /* One sheet, a hair less so rounding can't add an empty page. */
+    height: calc(var(--label-sheet-height) - 0.5mm) !important;
+    /* The bottom margin is simply what stays free below the labels. As
+       padding it took up room and pushed an empty page. */
+    padding-bottom: 0 !important;
+    overflow: hidden;
   }
 
   /* Page breaks (break-after on each sheet) only apply in block layout. */
+  .label-page-preview-section,
   .label-page-preview,
   .label-page-preview-page {
     display: block;
@@ -2554,6 +2837,62 @@
   display: block;
   font-size: 8.5pt;
   color: var(--invoice-muted);
+}
+
+/* The production sheet is read while working, from further away. */
+.invoice-items-large td {
+  padding: 3mm 1mm;
+  font-size: 13pt;
+}
+
+.invoice-items-large .invoice-item-detail {
+  font-size: 10pt;
+}
+
+.invoice-items-large .invoice-item-note {
+  margin-top: 1mm;
+  font-size: 13pt;
+  font-weight: 600;
+  color: var(--invoice-ink);
+}
+
+.production-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10mm;
+  margin-bottom: 6mm;
+}
+
+.production-sheet-title {
+  margin: 0;
+  font-size: 12pt;
+  font-weight: 600;
+  color: var(--invoice-muted);
+}
+
+.invoice-document .production-sheet-name {
+  margin: 1mm 0 0;
+  font-size: 24pt;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.production-sheet-pickup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2mm 6mm;
+  border: 1pt solid var(--invoice-ink);
+  border-radius: 2mm;
+  font-size: 9pt;
+}
+
+.production-sheet-pickup strong {
+  font-size: 28pt;
+  line-height: 1.2;
 }
 
 .invoice-totals {

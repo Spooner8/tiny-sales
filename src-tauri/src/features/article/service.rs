@@ -17,6 +17,9 @@ use super::repository::ArticleRepository;
 /// code, and making sure the referenced product group / subgroup /
 /// component articles exist and fit together (components must be marked
 /// as finishings).
+/// Places at the checkout: 4 × 2 buttons.
+pub const MAX_FAVORITES: usize = 8;
+
 pub struct ArticleService;
 
 impl ArticleService {
@@ -328,6 +331,28 @@ impl ArticleService {
             )));
         }
         Ok((!values.is_empty()).then(|| values.join(" / ")))
+    }
+
+    /// The articles shown as buttons at the checkout, in this order.
+    pub async fn set_favorites(pool: &SqlitePool, article_ids: Vec<i64>) -> Result<(), AppError> {
+        if article_ids.len() > MAX_FAVORITES {
+            return Err(AppError::Validation(format!("Es sind höchstens {MAX_FAVORITES} Favoriten möglich")));
+        }
+        let mut seen = std::collections::HashSet::new();
+        let articles = ArticleRepository::list(pool).await?;
+        for id in &article_ids {
+            if !seen.insert(*id) {
+                return Err(AppError::Validation("Ein Artikel ist doppelt bei den Favoriten".into()));
+            }
+            match articles.iter().find(|article| article.id == *id) {
+                Some(article) if article.active => {}
+                Some(article) => {
+                    return Err(AppError::Validation(format!("«{}» ist nicht mehr aktiv", article.name)));
+                }
+                None => return Err(AppError::NotFound(format!("Artikel {id} nicht gefunden"))),
+            }
+        }
+        ArticleRepository::set_favorites(pool, &article_ids).await
     }
 
     pub async fn deactivate(pool: &SqlitePool, id: i64) -> Result<(), AppError> {
@@ -667,6 +692,33 @@ mod tests {
 
     async fn names(pool: &SqlitePool) -> Vec<String> {
         ArticleRepository::list(pool).await.unwrap().into_iter().map(|a| a.name).collect()
+    }
+
+    #[test]
+    fn favorites_keep_their_order_and_are_limited() {
+        with_pool(async |pool| {
+            ArticleService::set_favorites(pool, vec![2, 1]).await.unwrap();
+            let places = |articles: Vec<Article>| {
+                let mut places: Vec<(i64, i64)> =
+                    articles.into_iter().filter_map(|a| a.favorite_position.map(|p| (p, a.id))).collect();
+                places.sort();
+                places
+            };
+            assert_eq!(places(ArticleRepository::list(pool).await.unwrap()), vec![(0, 2), (1, 1)]);
+
+            // Replaced as a whole, not added to.
+            ArticleService::set_favorites(pool, vec![1]).await.unwrap();
+            assert_eq!(places(ArticleRepository::list(pool).await.unwrap()), vec![(0, 1)]);
+
+            assert!(ArticleService::set_favorites(pool, vec![1, 1]).await.is_err());
+            assert!(ArticleService::set_favorites(pool, vec![99]).await.is_err());
+            assert!(ArticleService::set_favorites(pool, (1..=9).collect()).await.is_err());
+
+            // An article taken off the list loses its place.
+            ArticleService::deactivate(pool, 1).await.unwrap();
+            assert!(places(ArticleRepository::list(pool).await.unwrap()).is_empty());
+            assert!(ArticleService::set_favorites(pool, vec![1]).await.is_err());
+        });
     }
 
     #[test]

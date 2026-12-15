@@ -48,6 +48,8 @@ export interface PaymentPanelProps {
    */
   onReviewChange?: (details: PaymentConfirmDetails | null) => void;
   onCancel?: () => void;
+  /** Leads back to the cart without cancelling the sale. */
+  onBack?: () => void;
 }
 
 function centsToInput(cents: number): string {
@@ -79,6 +81,7 @@ export function PaymentPanel({
   onConfirm,
   onReviewChange,
   onCancel,
+  onBack,
 }: PaymentPanelProps) {
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
   const hasDiscountedLines = lines.some((line) => line.discounted);
@@ -293,6 +296,11 @@ export function PaymentPanel({
         <Button type="button" disabled={submitting || blocked || cashInsufficient || discountError !== null} onClick={startReview}>
           {confirmLabel}
         </Button>
+        {onBack && (
+          <Button type="button" variant="secondary" disabled={submitting} onClick={onBack}>
+            Zurück zum Warenkorb
+          </Button>
+        )}
         {onCancel && (
           <Button type="button" variant="secondary" disabled={submitting} onClick={onCancel}>
             {cancelLabel}

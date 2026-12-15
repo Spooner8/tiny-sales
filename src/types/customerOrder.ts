@@ -57,7 +57,7 @@ export interface CustomerOrder {
   invoicePaidOn: string | null;
   /** Delivered and paid (or returned): nothing is left to do. */
   done: boolean;
-  /** On the whole order; shown on the order confirmation and the invoice. */
+  /** On the whole order; shown on the order confirmation, the delivery note and the invoice. */
   note: string | null;
   createdAt: string;
   updatedAt: string;

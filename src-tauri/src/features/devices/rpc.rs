@@ -88,6 +88,7 @@ offered! {
     article::update_article(input);
     article::create_article_variants(input);
     article::deactivate_article(id);
+    article::set_article_favorites(article_ids);
     product_subgroup::list_product_subgroups();
     product_subgroup::create_product_subgroup(input);
     product_subgroup::update_product_subgroup(input);
@@ -98,6 +99,7 @@ offered! {
     sale::create_sale(input);
     sale::list_sales(from, to);
     sale::get_sale(id);
+    sale::get_sale_delivery_note(id);
     sale::set_sale_customer(id, customer_id);
     sale::get_revenue_by_day(from, to);
     sale::get_revenue_by_product_group(from, to);

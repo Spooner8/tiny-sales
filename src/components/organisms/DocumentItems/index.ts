@@ -1,2 +1,2 @@
-export { DocumentItemsTable, DocumentTotals } from "./DocumentItems";
-export type { DocumentItem, DocumentItemsTableProps, DocumentTotalsProps } from "./DocumentItems";
+export { DocumentGoodsTable, DocumentItemsTable, DocumentTotals } from "./DocumentItems";
+export type { DocumentItem, GoodsItem, DocumentItemsTableProps, DocumentTotalsProps } from "./DocumentItems";

@@ -503,9 +503,9 @@ mod tests {
                 .iter()
                 .map(|item| line(Some(item.id), item.quantity, item.discount, item.note.as_deref()))
                 .collect();
-            let saved = CustomerOrderService::save(pool, order(Some(saved.id), PaymentMethod::Invoice, items))
-                .await
-                .unwrap();
+            let with_note =
+                SaveCustomerOrder { note: saved.note, ..order(Some(saved.id), PaymentMethod::Invoice, items) };
+            let saved = CustomerOrderService::save(pool, with_note).await.unwrap();
             assert_eq!(saved.total_cents, 7000);
 
             // The confirmation shows the VAT at the current rate until billed...
@@ -526,6 +526,11 @@ mod tests {
             assert_eq!(completed.sale.sale.vat_cents, Some(525));
             assert_eq!(completed.sale.sale.customer_name.as_deref(), Some("Anna Muster"));
             assert_eq!(completed.sale.items[0].note.as_deref(), Some("Name: Lena"));
+            // The delivery note has the customer's address and the order's note.
+            let delivery_note = SaleService::delivery_note(pool, completed.sale.sale.id).await.unwrap();
+            assert_eq!(delivery_note.customer.map(|customer| customer.id), Some(1));
+            assert_eq!(delivery_note.order_note.as_deref(), Some("Lieferung bis 20.12."));
+            assert_eq!(delivery_note.items.len(), 2);
             let invoice_id = completed.invoice_id.expect("no invoice created");
             assert!(CustomerOrderService::complete(pool, complete(saved.id, PaymentMethod::Invoice)).await.is_err());
             assert_eq!(sale_count(pool).await, 1);

@@ -30,6 +30,13 @@ pub async fn update_article(
     ArticleService::update(&pool, input).await
 }
 
+/// The checkout's favorite buttons, in this order.
+#[tauri::command]
+pub async fn set_article_favorites(state: State<'_, AppState>, article_ids: Vec<i64>) -> Result<(), AppError> {
+    let pool = state.pool().await?;
+    ArticleService::set_favorites(&pool, article_ids).await
+}
+
 #[tauri::command]
 pub async fn deactivate_article(state: State<'_, AppState>, id: i64) -> Result<(), AppError> {
     let pool = state.pool().await?;

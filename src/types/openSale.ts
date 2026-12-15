@@ -5,6 +5,8 @@ export interface OpenSaleItem {
   quantity: number;
   /** As typed at the checkout; validated when the sale is completed. */
   discount: LineDiscountDraft;
+  /** Extra information for this article as typed, printed on all documents; empty for none. */
+  note: string;
 }
 
 /**

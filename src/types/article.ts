@@ -29,6 +29,8 @@ export interface Article {
   stock: number;
   active: boolean;
   discontinued: boolean;
+  /** Place among the favorites at the checkout (from 0); null if it isn't one. */
+  favoritePosition: number | null;
   createdAt: string;
   updatedAt: string;
   components: ArticleComponentDetail[];

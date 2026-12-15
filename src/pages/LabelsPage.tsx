@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../components/atoms/Button";
 import { Input } from "../components/atoms/Input";
@@ -12,25 +12,13 @@ import { useArticlesQuery } from "../hooks/useArticles";
 import { useCreateLabelTemplate, useLabelTemplatesQuery, useUpdateLabelTemplate } from "../hooks/useLabelTemplates";
 import { buildLabelPages } from "../lib/labels/buildPages";
 import type { LabelEntry, LabelGridConfig } from "../lib/labels/buildPages";
+import { loadLabelDraft, saveLabelDraft } from "../lib/labels/labelDraft";
 import { applyPrintPageStyle } from "../lib/printPage";
 import { parseNumericInput } from "../lib/utils";
 import { PAPER_ORIENTATION_LABELS, PAPER_ORIENTATIONS } from "../types/labelTemplate";
 import type { PaperOrientation } from "../types/labelTemplate";
 import { RECEIPT_PAPER_SIZES } from "../types/settings";
 import type { ReceiptPaperSize } from "../types/settings";
-
-const DEFAULT_CONFIG: LabelGridConfig = {
-  paperSize: "A4",
-  orientation: "portrait",
-  columns: 2,
-  rows: 5,
-  labelWidthMm: 90,
-  labelHeightMm: 50,
-  gapXMm: 3,
-  gapYMm: 3,
-  marginXMm: 10,
-  marginYMm: 10,
-};
 
 function applyPrintStyle(paperSize: ReceiptPaperSize, orientation: PaperOrientation) {
   applyPrintPageStyle(`@page { size: ${paperSize} ${orientation}; margin: 0; }`);
@@ -42,37 +30,61 @@ export function LabelsPage() {
   const createTemplate = useCreateLabelTemplate();
   const updateTemplate = useUpdateLabelTemplate();
 
-  const [entries, setEntries] = useState<LabelEntry[]>([]);
-  const [config, setConfig] = useState<LabelGridConfig>(DEFAULT_CONFIG);
-  const [startOffset, setStartOffset] = useState(1);
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [draft, setDraft] = useState(loadLabelDraft);
+  const { config, startOffset, templateId: selectedTemplateId } = draft;
+  useEffect(() => saveLabelDraft(draft), [draft]);
 
   const activeArticles = (articles ?? []).filter((a) => a.active);
+  const articlesByCode = new Map(activeArticles.map((a) => [a.code, a]));
+  const entries = draft.entries.flatMap((entry): LabelEntry[] => {
+    const article = articlesByCode.get(entry.articleCode);
+    return article ? [{ article, quantity: entry.quantity }] : [];
+  });
   const activeTemplates = (templates ?? []).filter((t) => t.active);
   const selectedTemplate = activeTemplates.find((t) => String(t.id) === selectedTemplateId);
   const pages = buildLabelPages(entries, config.columns, config.rows, Math.max(0, startOffset - 1));
   const labelCount = entries.reduce((sum, entry) => sum + entry.quantity, 0);
 
+  function setEntries(next: LabelEntry[]) {
+    setDraft((prev) => ({
+      ...prev,
+      entries: [
+        // Not shown at the moment, e.g. deactivated: kept until "Neue Etiketten".
+        ...prev.entries.filter((entry) => !articlesByCode.has(entry.articleCode)),
+        ...next.map((entry) => ({ articleCode: entry.article.code, quantity: entry.quantity })),
+      ],
+    }));
+  }
+
+  /** The next sheet is usually of the same kind: template and grid stay. */
+  function startNewLabels() {
+    setDraft((prev) => ({ ...prev, entries: [], startOffset: 1 }));
+  }
+
   function updateConfig<K extends keyof LabelGridConfig>(key: K, value: LabelGridConfig[K]) {
-    setConfig((prev) => ({ ...prev, [key]: value }));
+    setDraft((prev) => ({ ...prev, config: { ...prev.config, [key]: value } }));
   }
 
   function applyTemplate(templateId: string) {
-    setSelectedTemplateId(templateId);
     const template = activeTemplates.find((t) => String(t.id) === templateId);
-    if (!template) return;
-    setConfig({
-      paperSize: template.paperSize,
-      orientation: template.orientation,
-      columns: template.columns,
-      rows: template.rows,
-      labelWidthMm: template.labelWidthMm,
-      labelHeightMm: template.labelHeightMm,
-      gapXMm: template.gapXMm,
-      gapYMm: template.gapYMm,
-      marginXMm: template.marginXMm,
-      marginYMm: template.marginYMm,
-    });
+    setDraft((prev) => ({
+      ...prev,
+      templateId,
+      config: template
+        ? {
+            paperSize: template.paperSize,
+            orientation: template.orientation,
+            columns: template.columns,
+            rows: template.rows,
+            labelWidthMm: template.labelWidthMm,
+            labelHeightMm: template.labelHeightMm,
+            gapXMm: template.gapXMm,
+            gapYMm: template.gapYMm,
+            marginXMm: template.marginXMm,
+            marginYMm: template.marginYMm,
+          }
+        : prev.config,
+    }));
   }
 
   function saveAsTemplate() {
@@ -119,7 +131,19 @@ export function LabelsPage() {
 
   return (
     <section>
-      <PageHeader title="Etiketten" />
+      <PageHeader
+        title="Etiketten"
+        action={
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={startNewLabels}
+            disabled={draft.entries.length === 0 && startOffset === 1}
+          >
+            Neue Etiketten
+          </Button>
+        }
+      />
 
       {isLoading && <p>Wird geladen...</p>}
 
@@ -244,7 +268,10 @@ export function LabelsPage() {
                       type="text"
                       inputMode="numeric"
                       value={startOffset}
-                      onChange={(e) => setStartOffset(parseNumericInput(e.target.value, startOffset))}
+                      onChange={(e) => {
+                        const next = parseNumericInput(e.target.value, startOffset);
+                        setDraft((prev) => ({ ...prev, startOffset: next }));
+                      }}
                     />
                   </FormField>
                 </div>

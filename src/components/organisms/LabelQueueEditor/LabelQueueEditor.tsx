@@ -2,7 +2,9 @@ import { useState } from "react";
 
 import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
+import { SearchDropdown } from "../../molecules/SearchDropdown";
 import { formatArticleReference, matchesArticleSearch } from "../../../lib/articleCode";
+import { isBaseArticle } from "../../../lib/articleVariant";
 import { parseNumericInput } from "../../../lib/utils";
 import type { LabelEntry } from "../../../lib/labels/buildPages";
 import type { Article } from "../../../types/article";
@@ -16,12 +18,7 @@ export interface LabelQueueEditorProps {
 export function LabelQueueEditor({ articles, entries, onChange }: LabelQueueEditorProps) {
   const [query, setQuery] = useState("");
 
-  const matches =
-    query.trim().length > 0
-      ? articles
-          .filter((a) => matchesArticleSearch(a, query))
-          .slice(0, 8)
-      : [];
+  const matches = query.trim().length > 0 ? articles.filter((a) => matchesArticleSearch(a, query)) : [];
 
   function addArticle(article: Article) {
     if (entries.some((e) => e.article.id === article.id)) return;
@@ -39,26 +36,22 @@ export function LabelQueueEditor({ articles, entries, onChange }: LabelQueueEdit
 
   return (
     <div className="article-picker">
-      <Input
+      <SearchDropdown
         value={query}
-        onChange={(e) => setQuery(e.target.value)}
+        onChange={setQuery}
         placeholder="Artikel suchen (Name, Art-Nr. oder Interne Nr.)..."
-      />
-
-      {matches.length > 0 && (
-        <ul className="article-picker-results">
-          {matches.map((article) => (
-            <li key={article.id} className="article-picker-result">
-              <span>
-                {article.name} <span className="muted">({formatArticleReference(article)})</span>
-              </span>
-              <Button type="button" variant="secondary" onClick={() => addArticle(article)}>
-                Hinzufügen
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
+      >
+        {matches.map((article) => (
+          <li key={article.id} className="article-picker-result">
+            <span>
+              {article.name} <span className="muted">({formatArticleReference(article)})</span>
+            </span>
+            <Button type="button" variant="secondary" onClick={() => addArticle(article)}>
+              Hinzufügen
+            </Button>
+          </li>
+        ))}
+      </SearchDropdown>
 
       {entries.length > 0 && (
         <div className="table-scroll">
@@ -67,6 +60,7 @@ export function LabelQueueEditor({ articles, entries, onChange }: LabelQueueEdit
               <tr>
                 <th className="col-name">Artikel</th>
                 <th>Anzahl Etiketten</th>
+                <th>Bestand</th>
                 <th></th>
               </tr>
             </thead>
@@ -85,6 +79,8 @@ export function LabelQueueEditor({ articles, entries, onChange }: LabelQueueEdit
                       className="finishing-picker-price"
                     />
                   </td>
+                  {/* A base article is a placeholder without stock of its own. */}
+                  <td>{isBaseArticle(entry.article) ? "–" : entry.article.stock}</td>
                   <td>
                     <Button type="button" variant="danger" size="sm" onClick={() => removeEntry(entry.article.id)}>
                       Entfernen

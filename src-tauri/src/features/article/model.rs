@@ -41,6 +41,8 @@ pub struct Article {
     pub stock: i64,
     pub active: bool,
     pub discontinued: bool,
+    /// Place among the favorites at the checkout (from 0); None if it isn't one.
+    pub favorite_position: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
     pub components: Vec<ArticleComponentDetail>,

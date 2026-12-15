@@ -258,6 +258,10 @@ pub struct PhoneArticle {
 pub struct PhoneSaleItem {
     pub article_id: i64,
     pub quantity: i64,
+    /// Extra information for this article; missing from a page loaded before
+    /// the till was updated.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

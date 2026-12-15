@@ -36,6 +36,15 @@ export function useSaleQuery(id: number | null) {
   });
 }
 
+/** Below the sale's own key, so assigning a customer refreshes it too. */
+export function useSaleDeliveryNoteQuery(id: number | null) {
+  return useQuery({
+    queryKey: ["sale", id, "deliveryNote"],
+    queryFn: () => saleApi.getDeliveryNote(id as number),
+    enabled: id !== null,
+  });
+}
+
 export function useSetSaleCustomer() {
   const queryClient = useQueryClient();
   return useMutation({

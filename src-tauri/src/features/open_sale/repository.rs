@@ -26,6 +26,7 @@ struct OpenSaleItemRow {
     quantity: i64,
     discount_kind: String,
     discount_input: String,
+    note: String,
 }
 
 pub struct OpenSaleRepository;
@@ -40,7 +41,7 @@ impl OpenSaleRepository {
         .await?;
 
         let item_rows = sqlx::query_as::<_, OpenSaleItemRow>(
-            "SELECT open_sale_id, article_id, quantity, discount_kind, discount_input
+            "SELECT open_sale_id, article_id, quantity, discount_kind, discount_input, note
              FROM open_sale_item ORDER BY open_sale_id, position",
         )
         .fetch_all(pool)
@@ -52,6 +53,7 @@ impl OpenSaleRepository {
                 article_id: row.article_id,
                 quantity: row.quantity,
                 discount: LineDiscountDraft { kind: row.discount_kind, input: row.discount_input },
+                note: row.note,
             });
         }
 
@@ -128,8 +130,8 @@ impl OpenSaleRepository {
 
         for (position, item) in input.items.iter().enumerate() {
             sqlx::query(
-                "INSERT INTO open_sale_item (open_sale_id, article_id, position, quantity, discount_kind, discount_input)
-                 VALUES (?, ?, ?, ?, ?, ?)",
+                "INSERT INTO open_sale_item (open_sale_id, article_id, position, quantity, discount_kind, discount_input, note)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&input.id)
             .bind(item.article_id)
@@ -137,6 +139,7 @@ impl OpenSaleRepository {
             .bind(item.quantity)
             .bind(&item.discount.kind)
             .bind(&item.discount.input)
+            .bind(&item.note)
             .execute(&mut *tx)
             .await?;
         }
@@ -217,6 +220,7 @@ mod tests {
                 article_id,
                 quantity,
                 discount: LineDiscountDraft { kind: "none".into(), input: String::new() },
+                note: " Name: Lena ".into(),
             }],
         }
     }
@@ -240,10 +244,14 @@ mod tests {
             assert_eq!(sales[0].discount.input, "10");
             assert_eq!(stock(&pool, article_id).await, 5);
 
-            SaleService::create(
+            let note = sales[0].items[0].note.clone();
+            assert_eq!(note, " Name: Lena ", "kept as typed");
+
+            let sold = SaleService::create(
                 &pool,
                 NewSale {
-                    items: vec![NewSaleItem { article_id, quantity: 2, discount: None }],
+                    items: vec![NewSaleItem { article_id, quantity: 2, discount: None, note: Some(note) }],
+                    label: Some(" Customer ".into()),
                     payment_method: PaymentMethod::Card,
                     cash_given_cents: None,
                     pickup_number: None,
@@ -254,6 +262,8 @@ mod tests {
             .await
             .unwrap();
 
+            assert_eq!(sold.items[0].note.as_deref(), Some("Name: Lena"));
+            assert_eq!(sold.sale.label.as_deref(), Some("Customer"));
             assert!(OpenSaleRepository::list(&pool).await.unwrap().is_empty());
             assert_eq!(stock(&pool, article_id).await, 3);
         });
@@ -261,7 +271,8 @@ mod tests {
 
     fn complete(open_sale_id: &str, article_id: i64) -> NewSale {
         NewSale {
-            items: vec![NewSaleItem { article_id, quantity: 1, discount: None }],
+            items: vec![NewSaleItem { article_id, quantity: 1, discount: None, note: Some("  ".into()) }],
+            label: None,
             payment_method: PaymentMethod::Cash,
             cash_given_cents: Some(1000),
             pickup_number: None,

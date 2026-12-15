@@ -3,6 +3,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 
 use crate::error::AppError;
+use crate::features::customer::model::Customer;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PaymentMethod {
@@ -78,8 +79,11 @@ pub struct Sale {
     pub vat_rate_percent: Option<f64>,
     /// VAT contained in total_cents.
     pub vat_cents: Option<i64>,
+    /// What the sale was called at the checkout, e.g. "Frau Muster".
+    pub label: Option<String>,
     /// Set for sales that completed a customer order.
     pub customer_order_id: Option<i64>,
+    pub customer_id: Option<i64>,
     /// The order's customer, or the one assigned to the sale afterwards.
     pub customer_name: Option<String>,
     pub customer_company: Option<String>,
@@ -134,7 +138,7 @@ pub struct SaleItemDetail {
     pub line_total_cents: i64,
     /// This line's share of the sale discount.
     pub discount_cents: i64,
-    /// Extra information from the customer order line.
+    /// Extra information from the checkout or the customer order line.
     pub note: Option<String>,
 }
 
@@ -145,12 +149,27 @@ pub struct SaleWithItems {
     pub items: Vec<SaleItemDetail>,
 }
 
+/// Everything a delivery note shows: what was sold and to whom.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaleDeliveryNote {
+    pub sale: Sale,
+    pub items: Vec<SaleItemDetail>,
+    /// None for a sale nobody was assigned to.
+    pub customer: Option<Customer>,
+    /// The note on the whole customer order the sale completed.
+    pub order_note: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NewSaleItem {
     pub article_id: i64,
     pub quantity: i64,
     pub discount: Option<LineDiscountInput>,
+    /// Extra information for this article, printed on all documents.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 /// Discount on a single line, entered at checkout or in a customer order.
@@ -174,6 +193,9 @@ pub struct NewSale {
     pub cash_given_cents: Option<i64>,
     pub pickup_number: Option<String>,
     pub discount: Option<SaleDiscountInput>,
+    /// What the sale is called at the checkout, e.g. the customer's name.
+    #[serde(default)]
+    pub label: Option<String>,
     /// The open sale this sale was rung up in; it is deleted on completion.
     pub open_sale_id: Option<String>,
 }
@@ -206,6 +228,7 @@ pub struct PreparedSale {
     pub vat_rate_percent: f64,
     pub vat_cents: i64,
     pub pickup_number: Option<String>,
+    pub label: Option<String>,
     pub open_sale_id: Option<String>,
     pub items: Vec<PreparedSaleItem>,
 }
