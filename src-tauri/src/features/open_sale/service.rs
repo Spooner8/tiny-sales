@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 
 use crate::error::AppError;
 
-use super::model::{LineDiscountDraft, OpenSale, OpenSaleItem, SaleDiscountDraft, SaveOpenSale};
+use super::model::{LineDiscountDraft, OpenSale, OpenSaleItem, PreparedOpenSaleItem, SaleDiscountDraft, SaveOpenSale};
 use super::repository::OpenSaleRepository;
 
 // "price" (a new unit price) may still be stored in sales opened before
@@ -67,11 +67,11 @@ impl OpenSaleService {
     }
 
     /// Opens a sale prepared elsewhere (on a phone) as a new tab, with the
-    /// smallest tab number not taken; `items` as article id and quantity.
+    /// smallest tab number not taken.
     pub async fn open_prepared(
         pool: &SqlitePool,
         label: Option<String>,
-        items: &[(i64, i64)],
+        items: Vec<PreparedOpenSaleItem>,
     ) -> Result<OpenSale, AppError> {
         let used: HashSet<i64> = Self::list(pool).await?.into_iter().map(|sale| sale.number).collect();
         let number = (1..).find(|n| !used.contains(n)).unwrap_or(1);
@@ -87,8 +87,13 @@ impl OpenSaleService {
                 discount: SaleDiscountDraft { kind: "none".into(), input: String::new(), cumulative: false },
                 pickup_number: String::new(),
                 items: items
-                    .iter()
-                    .map(|&(article_id, quantity)| OpenSaleItem { article_id, quantity, discount: none() })
+                    .into_iter()
+                    .map(|PreparedOpenSaleItem { article_id, quantity, note }| OpenSaleItem {
+                        article_id,
+                        quantity,
+                        discount: none(),
+                        note,
+                    })
                     .collect(),
             },
         )

@@ -6,6 +6,8 @@ import { PageHeader } from "../components/molecules/PageHeader";
 import { OrderItemsTable } from "../components/organisms/OrderItemsTable";
 import { PaymentPanel } from "../components/organisms/PaymentPanel";
 import type { PaymentConfirmDetails } from "../components/organisms/PaymentPanel";
+import { DocumentView } from "../components/templates/DocumentView";
+import { ProductionSheetDocument } from "../components/templates/ProductionSheetDocument";
 import { Receipt } from "../components/templates/Receipt";
 import { useCompanyProfileQuery } from "../hooks/useCompanyProfile";
 import { useCompleteCustomerOrder, useCustomerOrderQuery } from "../hooks/useCustomerOrders";
@@ -16,6 +18,8 @@ import { lineFromOrderItem, saleDiscountDraft, toDiscountableLines } from "../li
 import { doneDisplay, saleDisplay } from "../lib/customerDisplay";
 import { parseSaleDiscount, saleDiscountCents } from "../lib/money/discount";
 import type { SaleDiscountDraft } from "../lib/money/discount";
+import { saleProductionSheet } from "../lib/productionSheet";
+import type { ProductionSheet } from "../lib/productionSheet";
 import { IDLE_DISPLAY } from "../types/customerDisplay";
 import { customerLabel } from "../types/customer";
 import { formatOrderNumber } from "../types/customerOrder";
@@ -38,6 +42,8 @@ export function OrderCheckoutPage() {
 
   const [completedSale, setCompletedSale] = useState<SaleWithItems | null>(null);
   const receiptPreview = useReceiptPreviewQuery(completedSale);
+  // Shown in place of the receipt, which stays mounted so it isn't printed again on the way back.
+  const [productionSheet, setProductionSheet] = useState<ProductionSheet | null>(null);
   // The discount can still be adjusted here; the order itself keeps its own.
   const [discountDraft, setDiscountDraft] = useState<SaleDiscountDraft | null>(null);
 
@@ -70,30 +76,40 @@ export function OrderCheckoutPage() {
 
   const title = `Kasse – Auftrag ${formatOrderNumber(Number(orderId))}`;
 
+  const productionSheetView = productionSheet && (
+    <DocumentView title="Produktionsschein" backLabel="Zurück zur Quittung" onBack={() => setProductionSheet(null)}>
+      {(onReady) => <ProductionSheetDocument sheet={productionSheet} onReady={onReady} />}
+    </DocumentView>
+  );
+
   if (completedSale) {
     return (
-      <section>
-        <PageHeader title={title} />
-        <Receipt
-          sale={completedSale}
-          company={company}
-          paperSize={paperSize ?? "A4"}
-          printAutomatically={receiptPrinter.printAutomatically}
-          onNewSale={() => void navigate({ to: "/" })}
-          receiptPrinter={
-            receiptPrinter.enabled
-              ? {
-                  onPrint: (copy) => receiptPrinter.print(completedSale, copy),
-                  printing: receiptPrinter.printing,
-                  printed: receiptPrinter.printed(completedSale.sale.id),
-                  error: receiptPrinter.printError ?? receiptPrinter.drawerError,
-                  preview: receiptPreview.data,
-                  previewError: receiptPreview.error?.message ?? null,
-                }
-              : undefined
-          }
-        />
-      </section>
+      <>
+        {productionSheetView}
+        <section hidden={productionSheet !== null}>
+          <PageHeader title={title} />
+          <Receipt
+            sale={completedSale}
+            company={company}
+            paperSize={paperSize ?? "A4"}
+            printAutomatically={receiptPrinter.printAutomatically}
+            onNewSale={() => void navigate({ to: "/" })}
+            onProductionSheet={() => setProductionSheet(saleProductionSheet(completedSale))}
+            receiptPrinter={
+              receiptPrinter.enabled
+                ? {
+                    onPrint: (copy) => receiptPrinter.print(completedSale, copy),
+                    printing: receiptPrinter.printing,
+                    printed: receiptPrinter.printed(completedSale.sale.id),
+                    error: receiptPrinter.printError ?? receiptPrinter.drawerError,
+                    preview: receiptPreview.data,
+                    previewError: receiptPreview.error?.message ?? null,
+                  }
+                : undefined
+            }
+          />
+        </section>
+      </>
     );
   }
 

@@ -23,6 +23,8 @@ export interface ReceiptProps {
   /** Print the receipt once as soon as it is shown. */
   printAutomatically: boolean;
   onNewSale: () => void;
+  /** Shows the production sheet of the sale. */
+  onProductionSheet: () => void;
   /** Set when receipts go to the receipt printer instead of the Windows print dialog. */
   receiptPrinter?: {
     onPrint: (copy: boolean) => void;
@@ -42,7 +44,15 @@ function applyPrintPageSize(size: ReceiptPaperSize) {
   applyPrintPageStyle(`@page { size: ${size}; margin: ${margin}; }`);
 }
 
-export function Receipt({ sale, company, paperSize, printAutomatically, onNewSale, receiptPrinter }: ReceiptProps) {
+export function Receipt({
+  sale,
+  company,
+  paperSize,
+  printAutomatically,
+  onNewSale,
+  onProductionSheet,
+  receiptPrinter,
+}: ReceiptProps) {
   const { sale: header, items } = sale;
   const hasDiscount = header.discountCents > 0;
   const receiptRef = useRef<HTMLElement>(null);
@@ -86,6 +96,9 @@ export function Receipt({ sale, company, paperSize, printAutomatically, onNewSal
           disabled={receiptPrinter?.printing}
         >
           {receiptPrinter?.printing ? "Wird gedruckt..." : printed ? "Kopie drucken" : "Quittung drucken"}
+        </Button>
+        <Button type="button" variant="secondary" onClick={onProductionSheet}>
+          Produktionsschein
         </Button>
         <Button type="button" variant={printed ? "primary" : "secondary"} onClick={onNewSale}>
           Neuer Verkauf

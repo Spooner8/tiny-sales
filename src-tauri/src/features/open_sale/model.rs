@@ -25,6 +25,18 @@ pub struct OpenSaleItem {
     pub article_id: i64,
     pub quantity: i64,
     pub discount: LineDiscountDraft,
+    /// Extra information for this article as typed, e.g. "Name: Lena".
+    #[serde(default)]
+    pub note: String,
+}
+
+/// An article of a sale prepared elsewhere (on a phone).
+#[derive(Debug, Clone)]
+pub struct PreparedOpenSaleItem {
+    pub article_id: i64,
+    pub quantity: i64,
+    /// Extra information for this article; empty for none.
+    pub note: String,
 }
 
 /// A sale started at the checkout but not completed yet. Its items reserve

@@ -400,6 +400,28 @@
   gap: 4px;
 }
 
+.app-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-nav-group + .app-nav-group {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in oklch, var(--sidebar-foreground) 15%, transparent);
+}
+
+.app-nav-group-label {
+  padding: 0 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sidebar-foreground);
+  opacity: 0.65;
+}
+
 .app-nav-spacer {
   flex: 1;
 }
@@ -1268,6 +1290,54 @@
   box-shadow: var(--shadow-soft);
 }
 
+/* The results lie over the content below instead of pushing it down. Their
+   height is limited to a number of rows in SearchDropdown. */
+.search-dropdown {
+  position: relative;
+}
+
+.search-dropdown-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 20;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: var(--shadow-soft-lg);
+}
+
+/* The standard scrollbar paints a square strip over the rounded corners. This
+   one has no background and ends before the rounding. */
+.search-dropdown-results::-webkit-scrollbar {
+  width: 14px;
+}
+
+.search-dropdown-results::-webkit-scrollbar-track {
+  margin-block: var(--radius-lg);
+  background: transparent;
+}
+
+.search-dropdown-results::-webkit-scrollbar-thumb {
+  border: 4px solid transparent;
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--foreground) 35%, transparent);
+  background-clip: padding-box;
+}
+
+.search-dropdown-results::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklch, var(--foreground) 55%, transparent);
+}
+
+.search-dropdown-results > li {
+  flex-shrink: 0;
+}
+
+.search-dropdown-more {
+  padding: 6px 4px;
+  font-size: 13px;
+}
+
 /* Name, price and button in fixed columns, so the prices line up. */
 .article-picker-result {
   display: grid;
@@ -1373,6 +1443,24 @@
 
 .cart-table {
   margin-bottom: 24px;
+}
+
+.cart-note-button {
+  width: 28px;
+  height: 28px;
+  margin-left: 6px;
+  padding: 0;
+  vertical-align: middle;
+  color: var(--muted-foreground);
+}
+
+/* The note belongs to the article above it: no line in between. */
+.data-table .cart-row-with-note td {
+  border-bottom: none;
+}
+
+.data-table .cart-note-row td {
+  padding-top: 0;
 }
 
 .cart-quantity {
@@ -2188,12 +2276,16 @@
   .label-sheet {
     border: none;
     box-shadow: none;
-    /* A fixed page-height sheet can round past the printable area and push
-       an empty page; the @page size already defines the paper. */
-    height: auto !important;
+    /* One sheet, a hair less so rounding can't add an empty page. */
+    height: calc(var(--label-sheet-height) - 0.5mm) !important;
+    /* The bottom margin is simply what stays free below the labels. As
+       padding it took up room and pushed an empty page. */
+    padding-bottom: 0 !important;
+    overflow: hidden;
   }
 
   /* Page breaks (break-after on each sheet) only apply in block layout. */
+  .label-page-preview-section,
   .label-page-preview,
   .label-page-preview-page {
     display: block;
@@ -2554,6 +2646,62 @@
   display: block;
   font-size: 8.5pt;
   color: var(--invoice-muted);
+}
+
+/* The production sheet is read while working, from further away. */
+.invoice-items-large td {
+  padding: 3mm 1mm;
+  font-size: 13pt;
+}
+
+.invoice-items-large .invoice-item-detail {
+  font-size: 10pt;
+}
+
+.invoice-items-large .invoice-item-note {
+  margin-top: 1mm;
+  font-size: 13pt;
+  font-weight: 600;
+  color: var(--invoice-ink);
+}
+
+.production-sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10mm;
+  margin-bottom: 6mm;
+}
+
+.production-sheet-title {
+  margin: 0;
+  font-size: 12pt;
+  font-weight: 600;
+  color: var(--invoice-muted);
+}
+
+.invoice-document .production-sheet-name {
+  margin: 1mm 0 0;
+  font-size: 24pt;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.production-sheet-pickup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  flex-shrink: 0;
+  padding: 2mm 6mm;
+  border: 1pt solid var(--invoice-ink);
+  border-radius: 2mm;
+  font-size: 9pt;
+}
+
+.production-sheet-pickup strong {
+  font-size: 28pt;
+  line-height: 1.2;
 }
 
 .invoice-totals {

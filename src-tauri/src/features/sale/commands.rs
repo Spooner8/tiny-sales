@@ -3,7 +3,7 @@ use tauri::State;
 use crate::error::AppError;
 use crate::state::AppState;
 
-use super::model::{ArticleRevenue, DailyRevenue, NewSale, ProductGroupRevenue, SaleListEntry, SaleWithItems};
+use super::model::{ArticleRevenue, DailyRevenue, NewSale, ProductGroupRevenue, SaleDeliveryNote, SaleListEntry, SaleWithItems};
 use super::service::SaleService;
 
 #[tauri::command]
@@ -22,6 +22,12 @@ pub async fn list_sales(state: State<'_, AppState>, from: String, to: String) ->
 pub async fn get_sale(state: State<'_, AppState>, id: i64) -> Result<SaleWithItems, AppError> {
     let pool = state.pool().await?;
     SaleService::get(&pool, id).await
+}
+
+#[tauri::command]
+pub async fn get_sale_delivery_note(state: State<'_, AppState>, id: i64) -> Result<SaleDeliveryNote, AppError> {
+    let pool = state.pool().await?;
+    SaleService::delivery_note(&pool, id).await
 }
 
 #[tauri::command]

@@ -98,6 +98,7 @@ offered! {
     sale::create_sale(input);
     sale::list_sales(from, to);
     sale::get_sale(id);
+    sale::get_sale_delivery_note(id);
     sale::set_sale_customer(id, customer_id);
     sale::get_revenue_by_day(from, to);
     sale::get_revenue_by_product_group(from, to);

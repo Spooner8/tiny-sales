@@ -6,6 +6,8 @@ const CART_KEY = "tiny-sales-phone-cart";
 export interface CartItem {
   articleId: number;
   quantity: number;
+  /** Extra information for this article, printed on all documents; empty for none. */
+  note: string;
 }
 
 export interface Cart {
@@ -22,9 +24,13 @@ export function loadCart(): Cart {
     if (stored && Array.isArray(stored.items)) {
       return {
         label: typeof stored.label === "string" ? stored.label : "",
-        items: stored.items.filter(
-          (item: CartItem) => Number.isInteger(item.articleId) && Number.isInteger(item.quantity) && item.quantity > 0,
-        ),
+        items: stored.items
+          .filter(
+            (item: CartItem) =>
+              Number.isInteger(item.articleId) && Number.isInteger(item.quantity) && item.quantity > 0,
+          )
+          // Stored before notes existed: none.
+          .map((item: CartItem) => ({ ...item, note: typeof item.note === "string" ? item.note : "" })),
       };
     }
   } catch {
@@ -46,7 +52,7 @@ export function addToCart(cart: Cart, articleId: number): Cart {
       items: cart.items.map((item) => (item.articleId === articleId ? { ...item, quantity: item.quantity + 1 } : item)),
     };
   }
-  return { ...cart, items: [{ articleId, quantity: 1 }, ...cart.items] };
+  return { ...cart, items: [{ articleId, quantity: 1, note: "" }, ...cart.items] };
 }
 
 export function setQuantity(cart: Cart, articleId: number, quantity: number): Cart {
@@ -56,5 +62,12 @@ export function setQuantity(cart: Cart, articleId: number, quantity: number): Ca
       quantity <= 0
         ? cart.items.filter((item) => item.articleId !== articleId)
         : cart.items.map((item) => (item.articleId === articleId ? { ...item, quantity } : item)),
+  };
+}
+
+export function setNote(cart: Cart, articleId: number, note: string): Cart {
+  return {
+    ...cart,
+    items: cart.items.map((item) => (item.articleId === articleId ? { ...item, note } : item)),
   };
 }

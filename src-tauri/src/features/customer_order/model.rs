@@ -54,7 +54,7 @@ pub struct CustomerOrder {
     pub invoice_paid_on: Option<String>,
     /// Delivered and paid (or returned): nothing is left to do.
     pub done: bool,
-    /// On the whole order; shown on the order confirmation and the invoice.
+    /// On the whole order; shown on the order confirmation, the delivery note and the invoice.
     pub note: Option<String>,
     pub created_at: String,
     pub updated_at: String,

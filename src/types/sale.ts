@@ -1,3 +1,5 @@
+import type { Customer } from "./customer";
+
 export const PAYMENT_METHODS = ["Cash", "Twint", "Card", "Invoice", "BankTransfer"] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
@@ -53,7 +55,7 @@ export interface SaleItemDetail {
   lineTotalCents: number;
   /** This line's share of the sale discount. */
   discountCents: number;
-  /** Extra information from the customer order line. */
+  /** Extra information from the checkout or the customer order line. */
   note: string | null;
 }
 
@@ -78,8 +80,11 @@ export interface Sale {
   vatRatePercent: number | null;
   /** VAT contained in totalCents. */
   vatCents: number | null;
+  /** What the sale was called at the checkout, e.g. "Frau Muster". */
+  label: string | null;
   /** Set for sales that completed a customer order. */
   customerOrderId: number | null;
+  customerId: number | null;
   /** The order's customer, or the one assigned to the sale afterwards; empty if known by the company only. */
   customerName: string | null;
   customerCompany: string | null;
@@ -121,10 +126,22 @@ export interface SaleWithItems {
   items: SaleItemDetail[];
 }
 
+/** Everything a delivery note shows: what was sold and to whom. */
+export interface SaleDeliveryNote {
+  sale: Sale;
+  items: SaleItemDetail[];
+  /** Null for a sale nobody was assigned to. */
+  customer: Customer | null;
+  /** The note on the whole customer order the sale completed. */
+  orderNote: string | null;
+}
+
 export interface NewSaleItem {
   articleId: number;
   quantity: number;
   discount: LineDiscount | null;
+  /** Extra information for this article, printed on all documents. */
+  note: string | null;
 }
 
 /** Discount on one line: percent off the current price, or an amount off per unit in Rappen. */
@@ -140,6 +157,8 @@ export interface NewSale {
   cashGivenCents: number | null;
   pickupNumber: string | null;
   discount: SaleDiscount | null;
+  /** What the sale is called at the checkout, e.g. the customer's name. */
+  label: string | null;
   /** The open sale this sale was rung up in; deleted on completion. */
   openSaleId: string | null;
 }

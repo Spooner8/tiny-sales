@@ -69,6 +69,58 @@ export function DocumentItemsTable({ items, rowIndexes, measuring }: DocumentIte
   );
 }
 
+/** What is made or delivered: an item without its price. */
+export type GoodsItem = Pick<DocumentItem, "name" | "code" | "internalNumber" | "note" | "quantity">;
+
+export interface DocumentGoodsTableProps {
+  items: GoodsItem[];
+  /** Indexes of the rows on this page. */
+  rowIndexes: number[];
+  /** In the hidden copy the pages are measured from: the rows are marked. */
+  measuring: boolean;
+  /** Larger text and notes as prominent as the names, to work from. */
+  large?: boolean;
+}
+
+/** The items of a delivery note or production sheet, or the part of them on one page. */
+export function DocumentGoodsTable({ items, rowIndexes, measuring, large = false }: DocumentGoodsTableProps) {
+  return (
+    <table className={large ? "invoice-items invoice-items-large" : "invoice-items"}>
+      <colgroup>
+        <col className="invoice-col-position" />
+        <col />
+        <col className="invoice-col-quantity" />
+      </colgroup>
+      <thead>
+        <tr>
+          <th>Pos.</th>
+          <th>Artikel</th>
+          <th className="invoice-num">Menge</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rowIndexes.map((index) => {
+          const item = items[index];
+          return (
+            <tr key={index} data-measure={measuring ? "row" : undefined}>
+              <td>{index + 1}</td>
+              <td>
+                <span className="invoice-item-name">{item.name}</span>
+                <span className="invoice-item-detail">
+                  {formatArticleCode(item.code)}
+                  {item.internalNumber && ` / ${item.internalNumber}`}
+                </span>
+                {item.note && <span className="invoice-item-detail invoice-item-note">{item.note}</span>}
+              </td>
+              <td className="invoice-num">{item.quantity}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
 export interface DocumentTotalsProps {
   subtotalCents: number;
   discountLabel: string;

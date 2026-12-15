@@ -34,14 +34,25 @@ interface NavItem {
   icon: ComponentType<{ size?: number }>;
 }
 
-const PRIMARY_ITEMS: NavItem[] = [
-  { to: "/", label: "Kasse", exact: true, icon: ShoppingCart },
-  { to: "/orders", label: "Aufträge", exact: false, icon: ClipboardList },
-  { to: "/invoices", label: "Rechnungen", exact: false, icon: FileText },
-  { to: "/customers", label: "Kunden", exact: false, icon: Users },
-  { to: "/articles", label: "Artikel", exact: false, icon: Package },
-  { to: "/sales", label: "Verkäufe", exact: false, icon: Receipt },
-  { to: "/statistics", label: "Statistik", exact: false, icon: BarChart3 },
+/** Groups of the menu, separated by a heading or, if collapsed, a line. */
+const PRIMARY_GROUPS: { label: string | null; items: NavItem[] }[] = [
+  {
+    label: "Verkauf",
+    items: [
+      { to: "/", label: "Kasse", exact: true, icon: ShoppingCart },
+      { to: "/orders", label: "Aufträge", exact: false, icon: ClipboardList },
+      { to: "/invoices", label: "Rechnungen", exact: false, icon: FileText },
+      { to: "/sales", label: "Verkäufe", exact: false, icon: Receipt },
+    ],
+  },
+  {
+    label: "Stammdaten",
+    items: [
+      { to: "/customers", label: "Kunden", exact: false, icon: Users },
+      { to: "/articles", label: "Artikel", exact: false, icon: Package },
+    ],
+  },
+  { label: null, items: [{ to: "/statistics", label: "Statistik", exact: false, icon: BarChart3 }] },
 ];
 
 const SECONDARY_ITEMS: NavItem[] = [
@@ -92,24 +103,29 @@ export function AppNav() {
       </button>
 
       <div className="app-nav-items">
-        {PRIMARY_ITEMS.map((item) => {
-          const badge = item.to === "/" ? openSaleCount : item.to === "/invoices" ? overdueCount : 0;
-          const badgeTitle = item.to === "/" ? `${badge} offene Verkäufe` : `${badge} überfällige Rechnungen`;
-          return (
-            <NavLink key={item.to} to={item.to} activeOptions={{ exact: item.exact }}>
-              <span className="app-nav-icon">
-                <item.icon size={18} />
-                {collapsed && badge > 0 && <span className="app-nav-dot" title={badgeTitle} />}
-              </span>
-              {!collapsed && <span>{item.label}</span>}
-              {!collapsed && badge > 0 && (
-                <span className="app-nav-badge" title={badgeTitle}>
-                  {badge}
-                </span>
-              )}
-            </NavLink>
-          );
-        })}
+        {PRIMARY_GROUPS.map((group) => (
+          <div key={group.items[0].to} className="app-nav-group" role="group" aria-label={group.label ?? undefined}>
+            {group.label && !collapsed && <span className="app-nav-group-label">{group.label}</span>}
+            {group.items.map((item) => {
+              const badge = item.to === "/" ? openSaleCount : item.to === "/invoices" ? overdueCount : 0;
+              const badgeTitle = item.to === "/" ? `${badge} offene Verkäufe` : `${badge} überfällige Rechnungen`;
+              return (
+                <NavLink key={item.to} to={item.to} activeOptions={{ exact: item.exact }}>
+                  <span className="app-nav-icon">
+                    <item.icon size={18} />
+                    {collapsed && badge > 0 && <span className="app-nav-dot" title={badgeTitle} />}
+                  </span>
+                  {!collapsed && <span>{item.label}</span>}
+                  {!collapsed && badge > 0 && (
+                    <span className="app-nav-badge" title={badgeTitle}>
+                      {badge}
+                    </span>
+                  )}
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
       </div>
 
       <div className="app-nav-spacer" />

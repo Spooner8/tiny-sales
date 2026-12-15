@@ -1,9 +1,10 @@
+import { Pencil } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChangeEvent, FormEvent } from "react";
 
 import { ApiError, forgetToken, getToken, pair, phoneApi } from "./api";
 import type { PhoneArticle, PhoneSaleSent, PhoneSession } from "./api";
-import { addToCart, EMPTY_CART, loadCart, saveCart, setQuantity } from "./cart";
+import { addToCart, EMPTY_CART, loadCart, saveCart, setNote, setQuantity } from "./cart";
 import type { Cart } from "./cart";
 import { readQrCode } from "./scan";
 import { findArticleByCode, matchesArticleSearch } from "../lib/articleCode";
@@ -14,6 +15,8 @@ import { formatPercent } from "../lib/money/discount";
 const REFRESH_MS = 60_000;
 /** Characters of a scanned code shown in a message; any QR code can be scanned, e.g. a long web address. */
 const SHOWN_CODE_LENGTH = 24;
+/** As in src-tauri/src/features/devices/phone.rs. */
+const MAX_NOTE_LENGTH = 200;
 
 type Phase =
   | { kind: "loading" }
@@ -55,6 +58,8 @@ export function MobileApp() {
   const [sent, setSent] = useState<PhoneSaleSent | null>(null);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
+  // Articles whose empty note field was opened; a note that has been entered always shows.
+  const [openNotes, setOpenNotes] = useState<ReadonlySet<number>>(new Set());
   // The latest list, for a scan that arrives while a refresh runs.
   const articlesRef = useRef<PhoneArticle[]>([]);
 
@@ -181,10 +186,11 @@ export function MobileApp() {
     try {
       const result = await phoneApi.sendSale({
         label: cart.label.trim() || null,
-        items: cart.items.map(({ articleId, quantity }) => ({ articleId, quantity })),
+        items: cart.items.map(({ articleId, quantity, note }) => ({ articleId, quantity, note: note.trim() || null })),
       });
       setSent(result);
       updateCart(() => EMPTY_CART);
+      setOpenNotes(new Set());
       setSearching(false);
       setQuery("");
       void refresh();
@@ -302,6 +308,7 @@ export function MobileApp() {
             );
           }
           const free = available(article);
+          const noteShown = item.note !== "" || openNotes.has(item.articleId);
           return (
             <li key={item.articleId} className="m-line">
               <div className="m-line-text">
@@ -316,6 +323,15 @@ export function MobileApp() {
                   {article.reserved > 0 && `, davon ${article.reserved} in offenen Verkäufen`}
                   {item.quantity > free && ` – nur ${Math.max(free, 0)} verfügbar`}
                 </span>
+                {!noteShown && (
+                  <button
+                    type="button"
+                    className="m-note-button"
+                    onClick={() => setOpenNotes((open) => new Set(open).add(item.articleId))}
+                  >
+                    <Pencil size={14} /> Zusatzinfo
+                  </button>
+                )}
               </div>
               <div className="m-line-side">
                 <div className="m-stepper">
@@ -337,6 +353,27 @@ export function MobileApp() {
                 </div>
                 <span className="m-line-total">{formatChf(article.salePriceCents * item.quantity)}</span>
               </div>
+              {noteShown && (
+                <input
+                  className="m-note"
+                  value={item.note}
+                  maxLength={MAX_NOTE_LENGTH}
+                  // To type right away, but not when the page is opened with a note already there.
+                  autoFocus={item.note === ""}
+                  // Stays open when its text is deleted again.
+                  onFocus={() => setOpenNotes((open) => new Set(open).add(item.articleId))}
+                  onChange={(e) => {
+                    const note = e.target.value;
+                    updateCart((current) => setNote(current, item.articleId, note));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") e.currentTarget.blur();
+                  }}
+                  enterKeyHint="done"
+                  placeholder="Zusatzinfo, z.B. Name zum Bedrucken"
+                  aria-label={`Zusatzinfo zu ${article.name}`}
+                />
+              )}
             </li>
           );
         })}

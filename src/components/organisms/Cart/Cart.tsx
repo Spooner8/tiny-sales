@@ -1,5 +1,9 @@
+import { Pencil } from "lucide-react";
+import { Fragment, useState } from "react";
+
 import { Badge } from "../../atoms/Badge";
 import { Button } from "../../atoms/Button";
+import { Input } from "../../atoms/Input";
 import { LineDiscountEditor } from "../../molecules/LineDiscountEditor";
 import { LinePriceInput } from "../../molecules/LinePriceInput";
 import { formatChf } from "../../../lib/money/change";
@@ -18,6 +22,8 @@ export interface CartLine {
   unitPriceCents: number;
   /** Quantity of this article held by other open sales. */
   reservedElsewhere: number;
+  /** Extra information for the article, printed on all documents. */
+  note: string;
 }
 
 function StockHint({ line }: { line: CartLine }) {
@@ -44,10 +50,24 @@ export interface CartProps {
   lines: CartLine[];
   onChangeQuantity: (articleId: number, quantity: number) => void;
   onChangeDiscount: (articleId: number, draft: LineDiscountDraft) => void;
+  onChangeNote: (articleId: number, note: string) => void;
   onRemove: (articleId: number) => void;
 }
 
-export function Cart({ lines, onChangeQuantity, onChangeDiscount, onRemove }: CartProps) {
+export function Cart({ lines, onChangeQuantity, onChangeDiscount, onChangeNote, onRemove }: CartProps) {
+  // Articles whose note field was opened with the pencil; a note that has
+  // been entered always shows.
+  const [openNotes, setOpenNotes] = useState<ReadonlySet<number>>(new Set());
+
+  function setNoteOpen(articleId: number, open: boolean) {
+    setOpenNotes((prev) => {
+      const next = new Set(prev);
+      if (open) next.add(articleId);
+      else next.delete(articleId);
+      return next;
+    });
+  }
+
   const subtotalCents = lines.reduce((sum, line) => sum + line.unitPriceCents * line.quantity, 0);
 
   if (lines.length === 0) {
@@ -70,67 +90,108 @@ export function Cart({ lines, onChangeQuantity, onChangeDiscount, onRemove }: Ca
           </tr>
         </thead>
         <tbody>
-          {lines.map((line) => (
-            <tr key={line.article.id}>
-              <td>{line.article.code}</td>
-              <td>{line.article.internalNumber ?? "–"}</td>
-              <td className="col-name">
-                {line.article.name}
-                {line.article.discontinued && (
-                  <>
-                    {" "}
-                    <Badge tone="warning">Auslaufend</Badge>
-                  </>
+          {lines.map((line) => {
+            const noteShown = line.note !== "" || openNotes.has(line.article.id);
+            return (
+              <Fragment key={line.article.id}>
+                <tr className={noteShown ? "cart-row-with-note" : undefined}>
+                  <td>{line.article.code}</td>
+                  <td>{line.article.internalNumber ?? "–"}</td>
+                  <td className="col-name">
+                    {line.article.name}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="cart-note-button"
+                      title="Zusatzinfo zum Artikel"
+                      aria-label={`Zusatzinfo zu ${line.article.name}`}
+                      aria-expanded={noteShown}
+                      onClick={() => {
+                        // A field with a note stays open: clear it to get rid of the note.
+                        if (line.note !== "") document.getElementById(`cart-note-${line.article.id}`)?.focus();
+                        else setNoteOpen(line.article.id, !noteShown);
+                      }}
+                    >
+                      <Pencil size={14} />
+                    </Button>
+                    {line.article.discontinued && (
+                      <>
+                        {" "}
+                        <Badge tone="warning">Auslaufend</Badge>
+                      </>
+                    )}
+                    <StockHint line={line} />
+                  </td>
+                  <td>
+                    <LinePriceInput
+                      listPriceCents={line.article.totalPriceCents}
+                      unitPriceCents={line.unitPriceCents}
+                      articleDiscountPercent={line.article.discountPercent}
+                      draft={line.discountDraft}
+                      error={line.discountError}
+                      onChange={(draft) => onChangeDiscount(line.article.id, draft)}
+                    />
+                  </td>
+                  <td>
+                    <LineDiscountEditor
+                      draft={line.discountDraft}
+                      error={line.discountError}
+                      onChange={(draft) => onChangeDiscount(line.article.id, draft)}
+                    />
+                  </td>
+                  <td>
+                    {/* Flex inside the cell: a flex cell would lose its row height. */}
+                    <div className="cart-quantity">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onChangeQuantity(line.article.id, line.quantity - 1)}
+                      >
+                        −
+                      </Button>
+                      <span>{line.quantity}</span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => onChangeQuantity(line.article.id, line.quantity + 1)}
+                      >
+                        +
+                      </Button>
+                    </div>
+                  </td>
+                  <td>{formatChf(line.unitPriceCents * line.quantity)} CHF</td>
+                  <td>
+                    <Button type="button" variant="danger" size="sm" onClick={() => onRemove(line.article.id)}>
+                      Entfernen
+                    </Button>
+                  </td>
+                </tr>
+                {noteShown && (
+                  <tr className="cart-note-row">
+                    <td colSpan={8}>
+                      <Input
+                        id={`cart-note-${line.article.id}`}
+                        value={line.note}
+                        onChange={(e) => onChangeNote(line.article.id, e.target.value)}
+                        // Stays open when its text is deleted again.
+                        onFocus={() => setNoteOpen(line.article.id, true)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                        }}
+                        placeholder="Zusatzinfo, z.B. Name zum Bedrucken (wird auf allen Belegen gedruckt)"
+                        aria-label={`Zusatzinfo zu ${line.article.name}`}
+                        // To type right away after the pencil, but not when a tab with a note is shown.
+                        autoFocus={line.note === ""}
+                      />
+                    </td>
+                  </tr>
                 )}
-                <StockHint line={line} />
-              </td>
-              <td>
-                <LinePriceInput
-                  listPriceCents={line.article.totalPriceCents}
-                  unitPriceCents={line.unitPriceCents}
-                  articleDiscountPercent={line.article.discountPercent}
-                  draft={line.discountDraft}
-                  error={line.discountError}
-                  onChange={(draft) => onChangeDiscount(line.article.id, draft)}
-                />
-              </td>
-              <td>
-                <LineDiscountEditor
-                  draft={line.discountDraft}
-                  error={line.discountError}
-                  onChange={(draft) => onChangeDiscount(line.article.id, draft)}
-                />
-              </td>
-              <td>
-                {/* Flex inside the cell: a flex cell would lose its row height. */}
-                <div className="cart-quantity">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onChangeQuantity(line.article.id, line.quantity - 1)}
-                  >
-                    −
-                  </Button>
-                  <span>{line.quantity}</span>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => onChangeQuantity(line.article.id, line.quantity + 1)}
-                  >
-                    +
-                  </Button>
-                </div>
-              </td>
-              <td>{formatChf(line.unitPriceCents * line.quantity)} CHF</td>
-              <td>
-                <Button type="button" variant="danger" size="sm" onClick={() => onRemove(line.article.id)}>
-                  Entfernen
-                </Button>
-              </td>
-            </tr>
-          ))}
+              </Fragment>
+            );
+          })}
         </tbody>
         <tfoot>
           <tr>
