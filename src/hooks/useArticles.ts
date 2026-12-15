@@ -33,6 +33,14 @@ export function useCreateArticleVariants() {
   });
 }
 
+export function useSetArticleFavorites() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (articleIds: number[]) => articleApi.setFavorites(articleIds),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ARTICLES_KEY }),
+  });
+}
+
 export function useDeactivateArticle() {
   const queryClient = useQueryClient();
   return useMutation({

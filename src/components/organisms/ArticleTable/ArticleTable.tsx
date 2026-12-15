@@ -1,10 +1,12 @@
 import { createColumnHelper } from "@tanstack/react-table";
+import { Star } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Badge } from "../../atoms/Badge";
 import { Button } from "../../atoms/Button";
 import { PriceTag } from "../../molecules/PriceTag";
 import { FilterableTable } from "../FilterableTable";
+import { canBeFavorite } from "../../../lib/favorites";
 import type { Article } from "../../../types/article";
 import type { ProductSubgroup } from "../../../types/productSubgroup";
 import type { ProductGroup } from "../../../types/productGroup";
@@ -17,6 +19,8 @@ export interface ArticleTableProps {
   /** Opens "Varianten erstellen" with this article as the source. */
   onCreateVariants: (article: Article) => void;
   onDeactivate: (id: number) => void;
+  /** Puts the article among the favorites at the checkout or takes it off. */
+  onToggleFavorite: (article: Article) => void;
   /** Quantity per article id held by open sales at the checkout. */
   reserved?: Map<number, number>;
   /** Shown next to the search above the table. */
@@ -37,6 +41,7 @@ export function ArticleTable({
   onEdit,
   onCreateVariants,
   onDeactivate,
+  onToggleFavorite,
   reserved,
   toolbar,
 }: ArticleTableProps) {
@@ -112,6 +117,27 @@ export function ArticleTable({
       header: "Reserviert",
       // Held by open sales at the checkout, not booked yet.
       cell: ({ getValue }) => getValue() || "–",
+    }),
+    columnHelper.accessor((a) => (a.favoritePosition === null ? "" : "Favorit"), {
+      id: "favorite",
+      header: "Favorit",
+      cell: ({ row }) => {
+        const favorite = row.original.favoritePosition !== null;
+        return (
+          <Button
+            variant="ghost"
+            size="sm"
+            title={favorite ? "Aus den Favoriten nehmen" : "Als Favorit in der Kasse"}
+            aria-label={favorite ? "Aus den Favoriten nehmen" : "Als Favorit in der Kasse"}
+            aria-pressed={favorite}
+            // A base article is only ordered, never sold at the checkout.
+            disabled={!favorite && !canBeFavorite(row.original)}
+            onClick={() => onToggleFavorite(row.original)}
+          >
+            <Star size={16} className={favorite ? "favorite-star-on" : undefined} />
+          </Button>
+        );
+      },
     }),
     columnHelper.accessor((a) => (a.active ? STATUS_ACTIVE : STATUS_INACTIVE), {
       id: "status",

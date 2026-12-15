@@ -9,6 +9,9 @@ import type { OpenSaleTab } from "../components/molecules/OpenSaleTabs";
 import { PageHeader } from "../components/molecules/PageHeader";
 import { ArticlePicker } from "../components/organisms/ArticlePicker";
 import { Cart } from "../components/organisms/Cart";
+import { CheckoutBar } from "../components/organisms/CheckoutBar";
+import { FavoriteGrid } from "../components/organisms/FavoriteGrid";
+import { FavoritesEditor } from "../components/organisms/FavoritesEditor";
 import type { CartLine } from "../components/organisms/Cart";
 import { PaymentPanel } from "../components/organisms/PaymentPanel";
 import { CustomerDisplayDialog } from "../components/organisms/CustomerDisplayDialog";
@@ -17,7 +20,7 @@ import type { PaymentConfirmDetails } from "../components/organisms/PaymentPanel
 import { DocumentView } from "../components/templates/DocumentView";
 import { ProductionSheetDocument } from "../components/templates/ProductionSheetDocument";
 import { Receipt } from "../components/templates/Receipt";
-import { useArticlesQuery } from "../hooks/useArticles";
+import { useArticlesQuery, useSetArticleFavorites } from "../hooks/useArticles";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { useCompanyProfileQuery } from "../hooks/useCompanyProfile";
 import { useCustomerOrdersQuery } from "../hooks/useCustomerOrders";
@@ -34,6 +37,7 @@ import { useReceiptPaperSizeQuery } from "../hooks/useSettings";
 import { useCreateSale } from "../hooks/useSale";
 import { findArticleByCode } from "../lib/articleCode";
 import { isBaseArticle } from "../lib/articleVariant";
+import { favoriteArticles } from "../lib/favorites";
 import { formatChf } from "../lib/money/change";
 import { confirmAction } from "../lib/confirm";
 import {
@@ -55,7 +59,7 @@ import { customerLabel } from "../types/customer";
 import { formatOrderNumber, ORDER_STATUS_LABELS } from "../types/customerOrder";
 import type { OpenSale } from "../types/openSale";
 import { paidAtCheckout } from "../types/sale";
-import type { SaleWithItems } from "../types/sale";
+import type { PaymentMethod, SaleWithItems } from "../types/sale";
 
 const NO_RESERVATIONS = new Map<number, number>();
 
@@ -78,6 +82,7 @@ export function CheckoutPage() {
   const syncError = useOpenSaleSyncError();
   const [activeId, setActiveId] = useActiveOpenSaleId();
   const createSale = useCreateSale();
+  const setFavorites = useSetArticleFavorites();
   const { data: company } = useCompanyProfileQuery();
   const { data: paperSize } = useReceiptPaperSizeQuery();
   const receiptPrinter = useSaleReceiptPrinter();
@@ -89,6 +94,9 @@ export function CheckoutPage() {
   // What is being confirmed, for the customer display.
   const [reviewDetails, setReviewDetails] = useState<PaymentConfirmDetails | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  // The payment screen, opened with the method tapped below the cart.
+  const [paying, setPaying] = useState<PaymentMethod | null>(null);
+  const [editingFavorites, setEditingFavorites] = useState(false);
   const [pickingOrder, setPickingOrder] = useState(false);
   const [connectingPhone, setConnectingPhone] = useState(false);
   const [connectingDisplay, setConnectingDisplay] = useState(false);
@@ -272,7 +280,7 @@ export function CheckoutPage() {
         setScanError(`Art-Nr. "${code}" nicht gefunden`);
       }
     },
-    !completedSale && !pickingOrder && !reviewing && !productionSheet && articles !== undefined && activeSale !== null,
+    !completedSale && !pickingOrder && !paying && !productionSheet && articles !== undefined && activeSale !== null,
   );
 
   /**
@@ -285,6 +293,7 @@ export function CheckoutPage() {
 
   function selectSale(id: string) {
     if (locked) return;
+    setPaying(null);
     setProductionSheet(null);
     if (id === activeId && !completedSale) return;
     dropActiveIfBlank();
@@ -297,6 +306,7 @@ export function CheckoutPage() {
   function startAnotherSale() {
     if (locked) return;
     if (!completedSale && activeSale && isBlankOpenSale(activeSale)) return;
+    setPaying(null);
     dropActiveIfBlank();
     const blank = openSaleActions.getAll().find(isOwnBlank);
     setCompletedSale(null);
@@ -325,6 +335,7 @@ export function CheckoutPage() {
       {
         onSuccess: (sale) => {
           setReviewing(false);
+          setPaying(null);
           setCompletedSale(sale);
           setActiveId(null);
         },
@@ -354,8 +365,14 @@ export function CheckoutPage() {
     }
     openSaleActions.remove(activeSale.id);
     setActiveId(null);
+    setPaying(null);
     createSale.reset();
   }
+
+  // Nothing left to pay: the sale was emptied, or completed or cancelled at another till.
+  useEffect(() => {
+    if (paying && (!activeSale || lines.length === 0) && !createSale.isPending) setPaying(null);
+  }, [paying, activeSale, lines.length, createSale.isPending]);
 
   // Another till completed the sale being confirmed here: its tab is gone,
   // and so is the confirmation.
@@ -497,7 +514,18 @@ export function CheckoutPage() {
           }
         />
         {orderPicker}
-        <PhoneConnectDialog open={connectingPhone} onClose={() => setConnectingPhone(false)} />
+        <FavoritesEditor
+        open={editingFavorites}
+        articles={activeArticles}
+        saving={setFavorites.isPending}
+        errorMessage={setFavorites.error?.message}
+        onClose={() => {
+          setEditingFavorites(false);
+          setFavorites.reset();
+        }}
+        onSave={(ids) => setFavorites.mutate(ids, { onSuccess: () => setEditingFavorites(false) })}
+      />
+      <PhoneConnectDialog open={connectingPhone} onClose={() => setConnectingPhone(false)} />
         <CustomerDisplayDialog open={connectingDisplay} onClose={() => setConnectingDisplay(false)} />
         {receiptPrinter.drawerError && <p className="field-error">{receiptPrinter.drawerError}</p>}
 
@@ -508,20 +536,31 @@ export function CheckoutPage() {
 
         {articles && activeSale && (
           <>
-            <fieldset className="checkout-lock" disabled={reviewing}>
-              <div className="open-sale-meta">
-                <Input
-                  value={activeSale.label ?? ""}
-                  onChange={(e) => changeActiveSale((sale) => ({ ...sale, label: e.target.value }))}
-                  placeholder="Bezeichnung, z.B. Kundenname (optional)"
-                  aria-label="Bezeichnung des Verkaufs"
+            {/* Hidden, not removed, while paying: the search and open notes are kept for the way back. */}
+            <div hidden={paying !== null}>
+              <div className="checkout-top">
+                <div className="checkout-top-inputs">
+                  <div className="open-sale-meta">
+                    <Input
+                      value={activeSale.label ?? ""}
+                      onChange={(e) => changeActiveSale((sale) => ({ ...sale, label: e.target.value }))}
+                      placeholder="Bezeichnung, z.B. Kundenname (optional)"
+                      aria-label="Bezeichnung des Verkaufs"
+                    />
+                  </div>
+                  <ArticlePicker
+                    articles={sellableArticles}
+                    onAdd={(article) => void addArticle(article)}
+                    reserved={reservedQuantities(openSales ?? [])}
+                  />
+                </div>
+                <FavoriteGrid
+                  favorites={favoriteArticles(sellableArticles)}
+                  reserved={reservedQuantities(openSales ?? [])}
+                  onAdd={(article) => void addArticle(article)}
+                  onEdit={() => setEditingFavorites(true)}
                 />
               </div>
-              <ArticlePicker
-                articles={sellableArticles}
-                onAdd={(article) => void addArticle(article)}
-                reserved={reservedQuantities(openSales ?? [])}
-              />
               {scanError && <p className="field-error">{scanError}</p>}
               <Cart
                 key={activeSale.id}
@@ -531,12 +570,21 @@ export function CheckoutPage() {
                 onChangeNote={changeNote}
                 onRemove={removeArticle}
               />
-            </fieldset>
+              {lines.length > 0 && (
+                <CheckoutBar
+                  subtotalCents={activeSubtotalCents}
+                  blocked={hasLineErrors}
+                  onPay={setPaying}
+                  onCancel={() => void cancelSale()}
+                />
+              )}
+            </div>
 
-            {lines.length > 0 && (
+            {paying !== null && lines.length > 0 && (
               <PaymentPanel
-                key={activeSale.id}
+                key={`${activeSale.id}-${paying}`}
                 lines={toDiscountableLines(lines)}
+                initialPaymentMethod={paying}
                 discountDraft={activeSale.discount}
                 onDiscountDraftChange={(discount) => changeActiveSale((sale) => ({ ...sale, discount }))}
                 pickupNumber={activeSale.pickupNumber}
@@ -551,6 +599,7 @@ export function CheckoutPage() {
                   createSale.reset();
                   if (details) receiptPrinter.onPaymentReview(details.paymentMethod);
                 }}
+                onBack={() => setPaying(null)}
                 onCancel={() => void cancelSale()}
               />
             )}

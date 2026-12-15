@@ -12,12 +12,14 @@ import {
   useCreateArticle,
   useCreateArticleVariants,
   useDeactivateArticle,
+  useSetArticleFavorites,
   useUpdateArticle,
 } from "../hooks/useArticles";
 import { useOpenSalesQuery } from "../hooks/useOpenSales";
 import { useOptionGroupsQuery } from "../hooks/useOptionGroups";
 import { useProductSubgroupsQuery } from "../hooks/useProductSubgroups";
 import { useProductGroupsQuery } from "../hooks/useProductGroups";
+import { favoriteArticles } from "../lib/favorites";
 import { confirmAction } from "../lib/confirm";
 import { reservedQuantities } from "../lib/openSales";
 import type { Article } from "../types/article";
@@ -32,6 +34,7 @@ export function ArticlePage() {
   const updateMutation = useUpdateArticle();
   const deactivateMutation = useDeactivateArticle();
   const variantsMutation = useCreateArticleVariants();
+  const favoritesMutation = useSetArticleFavorites();
 
   const [editing, setEditing] = useState<Article | "new" | null>(null);
   const [variantSource, setVariantSource] = useState<Article | null>(null);
@@ -51,6 +54,15 @@ export function ArticlePage() {
   function closeVariantForm() {
     setVariantSource(null);
     variantsMutation.reset();
+  }
+
+  function handleToggleFavorite(article: Article) {
+    const current = favoriteArticles(articles ?? []);
+    favoritesMutation.mutate(
+      article.favoritePosition !== null
+        ? current.filter((a) => a.id !== article.id).map((a) => a.id)
+        : [...current.map((a) => a.id), article.id],
+    );
   }
 
   async function handleDeactivate(id: number) {
@@ -134,12 +146,14 @@ export function ArticlePage() {
           onEdit={setEditing}
           onCreateVariants={setVariantSource}
           onDeactivate={handleDeactivate}
+          onToggleFavorite={handleToggleFavorite}
           reserved={reservedQuantities(openSales ?? [])}
           toolbar={<ShowInactiveToggle checked={showInactive} onCheckedChange={setShowInactive} />}
         />
       )}
 
       {deactivateMutation.error && <p className="field-error">{deactivateMutation.error.message}</p>}
+      {favoritesMutation.error && <p className="field-error">{favoritesMutation.error.message}</p>}
     </section>
   );
 }
