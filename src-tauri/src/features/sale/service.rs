@@ -73,6 +73,8 @@ impl SaleService {
         prepared.pickup_number = input.pickup_number;
         prepared.label = trimmed(input.label.as_deref());
         prepared.open_sale_id = input.open_sale_id;
+        prepared.card_payment_ref = trimmed(input.card_payment_ref.as_deref());
+        prepared.card_provider = trimmed(input.card_provider.as_deref());
         SaleRepository::create(pool, &prepared).await
     }
 
@@ -121,6 +123,8 @@ impl SaleService {
             pickup_number: None,
             label: None,
             open_sale_id: None,
+            card_payment_ref: None,
+            card_provider: None,
             items,
         })
     }

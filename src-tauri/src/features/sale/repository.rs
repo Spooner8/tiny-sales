@@ -31,6 +31,8 @@ struct SaleRow {
     vat_rate_percent: Option<f64>,
     vat_cents: Option<i64>,
     label: Option<String>,
+    card_payment_ref: Option<String>,
+    card_provider: Option<String>,
     customer_order_id: Option<i64>,
     customer_id: Option<i64>,
     customer_name: Option<String>,
@@ -58,6 +60,8 @@ impl SaleRow {
             vat_rate_percent: self.vat_rate_percent,
             vat_cents: self.vat_cents,
             label: self.label,
+            card_payment_ref: self.card_payment_ref,
+            card_provider: self.card_provider,
             customer_order_id: self.customer_order_id,
             customer_id: self.customer_id,
             customer_name: self.customer_name,
@@ -135,8 +139,8 @@ impl SaleRepository {
     /// Like `create`, inside the caller's transaction; returns the sale id.
     pub async fn create_in(tx: &mut Transaction<'_, Sqlite>, prepared: &PreparedSale) -> Result<i64, AppError> {
         let sale_id = sqlx::query(
-            "INSERT INTO sale (payment_method, status, subtotal_cents, discount_cents, discount_percent, discount_kind, discount_cumulative, total_cents, pickup_number, cash_given_cents, change_cents, vat_rate_percent, vat_cents, label)
-             VALUES (?, 'Completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO sale (payment_method, status, subtotal_cents, discount_cents, discount_percent, discount_kind, discount_cumulative, total_cents, pickup_number, cash_given_cents, change_cents, vat_rate_percent, vat_cents, label, card_payment_ref, card_provider)
+             VALUES (?, 'Completed', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(prepared.payment_method.as_str())
         .bind(prepared.subtotal_cents)
@@ -151,6 +155,8 @@ impl SaleRepository {
         .bind(prepared.vat_rate_percent)
         .bind(prepared.vat_cents)
         .bind(&prepared.label)
+        .bind(&prepared.card_payment_ref)
+        .bind(&prepared.card_provider)
         .execute(&mut **tx)
         .await?
         .last_insert_rowid();
@@ -247,7 +253,7 @@ impl SaleRepository {
                     sale.discount_cumulative as discount_cumulative, sale.total_cents as total_cents,
                     sale.pickup_number as pickup_number, sale.cash_given_cents as cash_given_cents,
                     sale.change_cents as change_cents, sale.vat_rate_percent as vat_rate_percent,
-                    sale.vat_cents as vat_cents, sale.label as label, customer_order.id as customer_order_id,
+                    sale.vat_cents as vat_cents, sale.label as label, sale.card_payment_ref as card_payment_ref, sale.card_provider as card_provider, customer_order.id as customer_order_id,
                     customer.id as customer_id,
                     {CUSTOMER_NAME_SQL} as customer_name, customer.company as customer_company,
                     invoice.id as invoice_id, invoice.paid_on as invoice_paid_on

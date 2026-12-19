@@ -1,5 +1,6 @@
 import { Button } from "../../atoms/Button";
 import { Select } from "../../atoms/Select";
+import { CardTerminalSettings } from "../CardTerminalSettings";
 import { ColorSchemePicker } from "../../molecules/ColorSchemePicker";
 import { FormField } from "../../molecules/FormField";
 import { Checkbox } from "../../ui/checkbox";
@@ -78,6 +79,8 @@ export function SystemSettings() {
         {update && <p>Version {update.version} ist verfügbar.</p>}
         {installUpdate.error && <p className="field-error">Update fehlgeschlagen: {installUpdate.error.message}</p>}
       </div>
+
+      <CardTerminalSettings />
 
       <div className="settings-section">
         <h2>Test-Modus</h2>

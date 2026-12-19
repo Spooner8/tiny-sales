@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../components/atoms/Button";
 import { Input } from "../components/atoms/Input";
+import { FormField } from "../components/molecules/FormField";
+import { SaleDiscountFields } from "../components/molecules/SaleDiscountFields";
 import { Modal } from "../components/molecules/Modal";
 import { OpenSaleTabs } from "../components/molecules/OpenSaleTabs";
 import type { OpenSaleTab } from "../components/molecules/OpenSaleTabs";
@@ -41,6 +43,7 @@ import { isBaseArticle } from "../lib/articleVariant";
 import { favoriteArticles } from "../lib/favorites";
 import { combineNote } from "../lib/itemNote";
 import { formatChf } from "../lib/money/change";
+import { cardTerminalApi } from "../lib/api/cardTerminal";
 import { confirmAction } from "../lib/confirm";
 import {
   EMPTY_LINE_DISCOUNT,
@@ -177,7 +180,11 @@ export function CheckoutPage() {
   // The customer display of this till: the booked sale, the active tab, or a welcome.
   const activeDiscountableLines = toDiscountableLines(lines);
   const activeSubtotalCents = activeDiscountableLines.reduce((sum, line) => sum + line.lineTotalCents, 0);
-  const activeDiscount = activeSale ? parseSaleDiscount(activeSale.discount, activeSubtotalCents).discount : null;
+  const activeDiscountResult = activeSale
+    ? parseSaleDiscount(activeSale.discount, activeSubtotalCents)
+    : { discount: null, error: null };
+  const activeDiscount = activeDiscountResult.discount;
+  const activeDiscountCents = saleDiscountCents(activeDiscountableLines, activeDiscount);
   useCustomerDisplay(
     completedSale
       ? doneDisplay(completedSale.sale)
@@ -336,9 +343,12 @@ export function CheckoutPage() {
         discount: details.discount,
         label: activeSale.label,
         openSaleId: activeSale.id,
+        cardPaymentRef: details.cardPaymentRef ?? null,
+        cardProvider: details.cardProvider ?? null,
       },
       {
         onSuccess: (sale) => {
+          if (details.cardChargedCents !== undefined) void cardTerminalApi.clearPayment(activeSale.id).catch(() => {});
           setReviewing(false);
           setPaying(null);
           setCompletedSale(sale);
@@ -348,7 +358,11 @@ export function CheckoutPage() {
         // database without word from it): nothing was booked here.
         onError: (err) => {
           if (!isClosedElsewhere(err)) return;
-          addInfoNotice(`«${openSaleTitle(activeSale)}»: ${err.message}. Hier wurde nichts verbucht.`);
+          addInfoNotice(
+            details.cardChargedCents !== undefined
+              ? `«${openSaleTitle(activeSale)}»: ${err.message}. ACHTUNG: Die Karte wurde bereits mit CHF ${formatChf(details.cardChargedCents)} belastet. Die Zahlung muss im SumUp-Konto zurückerstattet werden.`
+              : `«${openSaleTitle(activeSale)}»: ${err.message}. Hier wurde nichts verbucht.`,
+          );
           setReviewing(false);
           createSale.reset();
           openSaleActions.remove(activeSale.id);
@@ -577,9 +591,29 @@ export function CheckoutPage() {
                 onRemove={removeArticle}
               />
               {lines.length > 0 && (
+                <div className="checkout-extras">
+                  <SaleDiscountFields
+                    draft={activeSale.discount}
+                    onChange={(discount) => changeActiveSale((sale) => ({ ...sale, discount }))}
+                    subtotalCents={activeSubtotalCents}
+                    hasDiscountedLines={activeDiscountableLines.some((line) => line.discounted)}
+                    error={activeDiscountResult.error}
+                  />
+                  <FormField label="Abholnummer (optional)" htmlFor="pickup-number">
+                    <Input
+                      id="pickup-number"
+                      value={activeSale.pickupNumber}
+                      onChange={(e) => changeActiveSale((sale) => ({ ...sale, pickupNumber: e.target.value }))}
+                      placeholder="z.B. 42"
+                    />
+                  </FormField>
+                </div>
+              )}
+              {lines.length > 0 && (
                 <CheckoutBar
-                  subtotalCents={activeSubtotalCents}
-                  blocked={hasLineErrors}
+                  totalCents={activeSubtotalCents - activeDiscountCents}
+                  discountCents={activeDiscountCents}
+                  blocked={hasLineErrors || activeDiscountResult.error !== null}
                   onPay={setPaying}
                   onCancel={() => void cancelSale()}
                 />
@@ -593,8 +627,8 @@ export function CheckoutPage() {
                 initialPaymentMethod={paying}
                 discountDraft={activeSale.discount}
                 onDiscountDraftChange={(discount) => changeActiveSale((sale) => ({ ...sale, discount }))}
+                discountFieldsHidden
                 pickupNumber={activeSale.pickupNumber}
-                onPickupNumberChange={(pickupNumber) => changeActiveSale((sale) => ({ ...sale, pickupNumber }))}
                 blocked={hasLineErrors}
                 submitting={createSale.isPending}
                 errorMessage={createSale.error?.message}
@@ -607,6 +641,8 @@ export function CheckoutPage() {
                 }}
                 onBack={() => setPaying(null)}
                 paymentMethodLocked
+                paymentReference={activeSale.id}
+                paymentName={openSaleTitle(activeSale)}
                 onProductionSheet={openProductionSheet}
                 onCancel={() => void cancelSale()}
               />

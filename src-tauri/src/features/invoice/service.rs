@@ -436,6 +436,8 @@ mod tests {
                     payment_method: PaymentMethod::Invoice,
                     cash_given_cents: None,
                     discount: None,
+                    card_payment_ref: None,
+                    card_provider: None,
                 },
             )
             .await
@@ -496,6 +498,8 @@ mod tests {
                     payment_method: PaymentMethod::Cash,
                     cash_given_cents: Some(5000),
                     discount: None,
+                    card_payment_ref: None,
+                    card_provider: None,
                 },
             )
             .await

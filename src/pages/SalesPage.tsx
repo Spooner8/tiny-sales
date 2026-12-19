@@ -1,10 +1,12 @@
 import { Link } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { DatePicker } from "../components/molecules/DatePicker";
 import { Modal } from "../components/molecules/Modal";
 import { PageHeader } from "../components/molecules/PageHeader";
 import { CustomerForm } from "../components/organisms/CustomerForm";
+import { OpenCardRefunds } from "../components/organisms/OpenCardRefunds";
 import { SaleCustomerPanel } from "../components/organisms/SaleCustomerPanel";
 import { SaleReturnPanel } from "../components/organisms/SaleReturnPanel";
 import { SalesTable } from "../components/organisms/SalesTable";
@@ -23,6 +25,7 @@ import {
   useSalesQuery,
   useSetSaleCustomer,
 } from "../hooks/useSale";
+import { refundAtProvider } from "../lib/cardRefund";
 import { saleDeliveryNote } from "../lib/deliveryNote";
 import { saleProductionSheet } from "../lib/productionSheet";
 import { customerLabel } from "../types/customer";
@@ -48,6 +51,7 @@ export function SalesPage() {
   const { data: entries, isLoading } = useSalesQuery(from, to);
   const { data: saleDetail } = useSaleQuery(selectedId);
   const { data: returns } = useSaleReturnsQuery(selectedId);
+  const queryClient = useQueryClient();
   const createReturn = useCreateSaleReturn();
   const { data: customers } = useCustomersQuery();
   const setCustomer = useSetSaleCustomer();
@@ -94,6 +98,9 @@ export function SalesPage() {
       )}
       <section hidden={shownDocument !== null}>
         <PageHeader title="Verkäufe" />
+
+        {/* Refunds to cards still to do: here, where the returns are made. */}
+        <OpenCardRefunds />
 
         {isLoading && <p>Wird geladen...</p>}
 
@@ -184,7 +191,14 @@ export function SalesPage() {
                 onSubmit={({ items, refundMethod }) => {
                   createReturn.mutate(
                     { saleId: saleDetail.sale.id, refundMethod, items },
-                    { onSuccess: () => receiptPrinter.afterRefund(refundMethod) },
+                    {
+                      onSuccess: (booked) => {
+                        receiptPrinter.afterRefund(refundMethod);
+                        void refundAtProvider(saleDetail.sale, booked.return).then(() =>
+                          queryClient.invalidateQueries({ queryKey: ["cardTerminal", "refunds"] }),
+                        );
+                      },
+                    },
                   );
                 }}
               />

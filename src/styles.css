@@ -3200,3 +3200,62 @@
 .order-items-note {
   white-space: pre-line;
 }
+
+/* The window while the customer pays at the card terminal. */
+.card-payment {
+  display: grid;
+  gap: 1rem;
+  text-align: center;
+}
+
+.card-payment-amount {
+  margin: 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+}
+
+.card-terminal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-terminal-form h3,
+.card-terminal-form p {
+  margin: 0;
+}
+
+.card-terminal-form .form-actions {
+  margin-top: 4px;
+}
+
+.card-terminal-pairing {
+  margin-top: 1.5rem;
+}
+
+/* Discount and pickup number above the buttons that start the payment. */
+.checkout-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+  margin-bottom: 12px;
+}
+
+.checkout-bar-total small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.open-card-refunds {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+
+.open-card-refunds h3,
+.open-card-refunds p {
+  margin: 0 0 8px;
+}

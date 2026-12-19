@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 
 use crate::error::AppError;
+use crate::features::card_terminal::model::{CardTerminalConfig, PendingCardPayment, PendingCardRefund};
 use crate::features::devices::model::{RemoteConfig, SharingConfig};
 use crate::features::receipt_printer::model::ReceiptPrinterSettings;
 
@@ -17,6 +18,20 @@ pub struct AppConfig {
     /// Per computer: each one sharing a database has its own printer.
     #[serde(default)]
     pub receipt_printer: ReceiptPrinterSettings,
+    /// Per computer: each one has its own card terminal (and its key, which
+    /// only this Windows user can read).
+    #[serde(default)]
+    pub card_terminal: CardTerminalConfig,
+    /// Card payments started at the terminal and not booked yet.
+    #[serde(default)]
+    pub card_payments: Vec<PendingCardPayment>,
+    /// Access of providers that were switched away from: kept (encrypted, like
+    /// the chosen one) to refund the payments they took.
+    #[serde(default)]
+    pub other_card_terminals: Vec<CardTerminalConfig>,
+    /// Refunds at the card terminal's provider that aren't done.
+    #[serde(default)]
+    pub card_refunds: Vec<PendingCardRefund>,
     /// This computer as the main till other devices connect to.
     #[serde(default)]
     pub sharing: SharingConfig,

@@ -262,6 +262,8 @@ mod tests {
                     pickup_number: None,
                     discount: None,
                     open_sale_id: Some("a".into()),
+                    card_payment_ref: Some(" t-1 ".into()),
+                    card_provider: Some(" sumUpSolo ".into()),
                 },
             )
             .await
@@ -269,6 +271,8 @@ mod tests {
 
             assert_eq!(sold.items[0].note.as_deref(), Some("Name: Lena"));
             assert_eq!(sold.sale.label.as_deref(), Some("Customer"));
+            assert_eq!(sold.sale.card_payment_ref.as_deref(), Some("t-1"), "kept with the sale for refunds");
+            assert_eq!(sold.sale.card_provider.as_deref(), Some("sumUpSolo"));
             assert!(OpenSaleRepository::list(&pool).await.unwrap().is_empty());
             assert_eq!(stock(&pool, article_id).await, 3);
         });
@@ -283,6 +287,8 @@ mod tests {
             pickup_number: None,
             discount: None,
             open_sale_id: Some(open_sale_id.into()),
+            card_payment_ref: None,
+            card_provider: None,
         }
     }
 

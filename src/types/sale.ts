@@ -61,6 +61,10 @@ export interface SaleItemDetail {
 
 export interface Sale {
   id: number;
+  /** The card terminal's reference of the payment, to refund it there. */
+  cardPaymentRef: string | null;
+  /** The card terminal provider that took the payment: where it is refunded. */
+  cardProvider: string | null;
   timestamp: string;
   paymentMethod: PaymentMethod;
   status: string;
@@ -161,6 +165,10 @@ export interface NewSale {
   label: string | null;
   /** The open sale this sale was rung up in; deleted on completion. */
   openSaleId: string | null;
+  /** What the card terminal reported for the payment, to refund it there. */
+  cardPaymentRef?: string | null;
+  /** The provider that took it (see CardTerminalProvider). */
+  cardProvider?: string | null;
 }
 
 /**

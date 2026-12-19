@@ -114,6 +114,11 @@ pub struct CompleteCustomerOrder {
     pub payment_method: PaymentMethod,
     pub cash_given_cents: Option<i64>,
     pub discount: Option<SaleDiscountInput>,
+    /// What the card terminal reports for the payment (see features/card_terminal).
+    #[serde(default)]
+    pub card_payment_ref: Option<String>,
+    #[serde(default)]
+    pub card_provider: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
