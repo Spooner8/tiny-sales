@@ -1,5 +1,6 @@
 import type { OrderLine } from "../components/organisms/OrderItemsTable";
 import { variantName } from "./articleVariant";
+import { splitNote } from "./itemNote";
 import type { PickedOption } from "./articleVariant";
 import {
   EMPTY_LINE_DISCOUNT,
@@ -49,7 +50,9 @@ export function withLineDiscount(line: OrderLine, draft: LineDiscountDraft): Ord
   };
 }
 
-export function lineFromOrderItem(item: CustomerOrderItem): OrderLine {
+/** `presets`: the texts to pick from, to show a stored note as picked text plus typed note. */
+export function lineFromOrderItem(item: CustomerOrderItem, presets: string[] = []): OrderLine {
+  const { notePreset, note } = splitNote(item.note ?? "", presets);
   return withLineDiscount(
     {
       key: newLineKey(),
@@ -66,7 +69,8 @@ export function lineFromOrderItem(item: CustomerOrderItem): OrderLine {
       discount: null,
       discountError: null,
       unitPriceCents: item.unitPriceCents,
-      note: item.note ?? "",
+      note,
+      notePreset,
       optionValueIds: [],
     },
     lineDiscountDraft(item.discount),
@@ -94,6 +98,7 @@ export function lineFromArticle(article: Article, options: PickedOption[] = []):
     discountError: null,
     unitPriceCents: article.salePriceCents,
     note: "",
+    notePreset: "",
     optionValueIds: options.map((o) => o.optionValueId),
   };
 }
