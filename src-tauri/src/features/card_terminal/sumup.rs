@@ -13,7 +13,7 @@ use crate::error::AppError;
 use crate::features::devices::client::ensure_crypto_provider;
 
 use super::CardTerminal;
-use super::model::{CardPayment, CardPaymentStatus, PaidWith, TerminalOffer, TerminalReader, TerminalStatus};
+use super::model::{CardPayment, CardPaymentStatus, FoundTransaction, PaidWith, TerminalOffer, TerminalReader, TerminalStatus};
 
 pub const BASE_URL: &str = "https://api.sumup.com";
 const CURRENCY: &str = "CHF";
@@ -52,8 +52,8 @@ impl SumUpSolo {
         format!("{}/v0.1/merchants/{}/readers", self.base_url, self.merchant_code)
     }
 
-    /// Sends the request; the answer's JSON, or the error to show.
-    async fn call(&self, method: Method, url: String, body: Option<Value>, conflict: &str) -> Result<Value, AppError> {
+    /// Sends the request; the status and text of the answer, or the error to show.
+    async fn send(&self, method: Method, url: String, body: Option<Value>) -> Result<(StatusCode, String), AppError> {
         let mut request = self.http.request(method, url).bearer_auth(&self.api_key);
         if let Some(body) = body {
             request = request.json(&body);
@@ -66,12 +66,55 @@ impl SumUpSolo {
             }
         })?;
         let status = response.status();
-        let text = response.text().await.unwrap_or_default();
+        Ok((status, response.text().await.unwrap_or_default()))
+    }
+
+    /// Sends the request; the answer's JSON, or the error to show.
+    async fn call(&self, method: Method, url: String, body: Option<Value>, conflict: &str) -> Result<Value, AppError> {
+        let (status, text) = self.send(method, url, body).await?;
         if !status.is_success() {
             return Err(error_for(status, &text, conflict));
         }
         // Some answers (e.g. cancelling) have no body.
         Ok(serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    /// One payment of the merchant by one of the identifiers SumUp knows it by (with the identifier the
+    /// till sent along, if SumUp has it); none if SumUp has no such payment.
+    async fn transaction_by(&self, parameter: &str, value: &str) -> Result<Option<(FoundTransaction, Option<String>)>, AppError> {
+        let url = format!("{}/v2.1/merchants/{}/transactions", self.base_url, self.merchant_code);
+        let (status, text) = self.send(Method::GET, format!("{url}?{parameter}={}", encode(value)), None).await?;
+        if status == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            return Err(error_for(status, &text, NO_CONFLICT));
+        }
+        let found: FoundJson = parse(serde_json::from_str(&text).unwrap_or(Value::Null))?;
+        let transaction = FoundTransaction {
+            status: transaction_status(&found.status),
+            amount_cents: (found.amount * 100.0).round() as i64,
+            currency: found.currency,
+            client_transaction_id: found.client_transaction_id.filter(|id| !id.is_empty()),
+        };
+        Ok(Some((transaction, found.foreign_transaction_id)))
+    }
+
+    /// The payment a phone made with Tap to Pay. The code the SumUp app reported names exactly that attempt
+    /// (it counts if SumUp has the identifier on that payment too); without it, the identifier the till sent
+    /// along is looked up, which may also name an earlier, declined try.
+    pub async fn find_transaction(&self, foreign_id: &str, code: Option<&str>) -> Result<Option<FoundTransaction>, AppError> {
+        if let Some(code) = code.map(str::trim).filter(|code| !code.is_empty()) {
+            let by_code = self
+                .transaction_by("transaction_code", code)
+                .await?
+                .filter(|(_, foreign)| foreign.as_deref() == Some(foreign_id))
+                .map(|(found, _)| found);
+            if by_code.is_some() {
+                return Ok(by_code);
+            }
+        }
+        Ok(self.transaction_by("foreign_transaction_id", foreign_id).await?.map(|(found, _)| found))
     }
 }
 
@@ -130,6 +173,36 @@ struct Checkout {
 #[derive(Deserialize)]
 struct Transaction {
     id: String,
+}
+
+/// A payment as SumUp's transaction lookup reports it (amount in francs).
+#[derive(Deserialize)]
+struct FoundJson {
+    status: String,
+    amount: f64,
+    currency: String,
+    #[serde(default)]
+    client_transaction_id: Option<String>,
+    #[serde(default)]
+    foreign_transaction_id: Option<String>,
+}
+
+fn transaction_status(status: &str) -> CardPaymentStatus {
+    match status {
+        "SUCCESSFUL" => CardPaymentStatus::Successful,
+        "FAILED" => CardPaymentStatus::Failed,
+        "CANCELLED" => CardPaymentStatus::Cancelled,
+        // "PENDING", "REFUNDED" (not paid any more, nothing to book) and anything new: not a payment to book.
+        _ => CardPaymentStatus::Pending,
+    }
+}
+
+/// Percent-encodes a value for a query string.
+fn encode(value: &str) -> String {
+    value
+        .bytes()
+        .map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") })
+        .collect()
 }
 
 #[derive(Deserialize)]
@@ -282,6 +355,22 @@ mod tests {
             .route(
                 "/v2.1/merchants/MC1/transactions",
                 get(|State(seen): State<Seen>, axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>| async move {
+                    if let Some(foreign) = q.get("foreign_transaction_id") {
+                        seen.lock().unwrap().push(format!("by foreign {foreign}"));
+                        return if foreign == "sale-1" {
+                            (Code::OK, Json(json!({ "id": "tx-uuid", "status": "SUCCESSFUL", "amount": 12.5, "currency": "CHF", "client_transaction_id": "t-2", "foreign_transaction_id": "sale-1" })))
+                        } else {
+                            (Code::NOT_FOUND, Json(json!({ "error_code": "NOT_FOUND" })))
+                        };
+                    }
+                    if let Some(code) = q.get("transaction_code") {
+                        seen.lock().unwrap().push(format!("by code {code}"));
+                        return match code.as_str() {
+                            "TX1" => (Code::OK, Json(json!({ "status": "PENDING", "amount": 3.0, "currency": "CHF", "foreign_transaction_id": "sale-2" }))),
+                            "TX9" => (Code::OK, Json(json!({ "status": "SUCCESSFUL", "amount": 3.0, "currency": "CHF", "foreign_transaction_id": "other" }))),
+                            _ => (Code::NOT_FOUND, Json(json!({}))),
+                        };
+                    }
                     seen.lock().unwrap().push(format!("lookup {}", q["client_transaction_id"]));
                     if q["client_transaction_id"] == "t-1" {
                         (Code::OK, Json(json!({ "id": "tx-uuid", "client_transaction_id": "t-1" })))
@@ -342,6 +431,23 @@ mod tests {
         assert_eq!(seen[0], "pair \"ABCD1234\" \"Kasse 1\" Bearer sup_sk_test");
         assert_eq!(seen[1], "checkout 1995 \"CHF\" Bearer sup_sk_test", "exact Rappen, no rounding");
         assert!(seen.contains(&"lookup t-1".to_string()) && seen.contains(&"refund 1250".to_string()));
+    }
+
+    #[tokio::test]
+    async fn a_tap_to_pay_payment_is_found_by_what_the_till_sent_along() {
+        let (url, seen) = fake_sumup(false).await;
+        let terminal = solo(&url, None);
+        let paid = terminal.find_transaction("sale-1", None).await.unwrap().unwrap();
+        assert_eq!((paid.status, paid.amount_cents, paid.currency.as_str()), (CardPaymentStatus::Successful, 1250, "CHF"));
+        assert_eq!(paid.client_transaction_id.as_deref(), Some("t-2"), "a refund looks the payment up by this");
+
+        // Unknown: nothing found. The code of the SumUp app counts only if the payment carries the same identifier.
+        assert!(terminal.find_transaction("sale-9", None).await.unwrap().is_none());
+        let pending = terminal.find_transaction("sale-2", Some("TX1")).await.unwrap().unwrap();
+        assert_eq!(pending.status, CardPaymentStatus::Pending);
+        assert!(terminal.find_transaction("sale-2", Some("TX9")).await.unwrap().is_none(), "someone else's payment");
+        assert!(seen.lock().unwrap().contains(&"by foreign sale-1".to_string()));
+        assert_eq!(encode("a b/ü"), "a%20b%2F%C3%BC");
     }
 
     #[tokio::test]

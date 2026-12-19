@@ -2,7 +2,7 @@ use crate::error::AppError;
 
 use super::CardTerminal;
 use super::model::{
-    CardPayment, CardPaymentStatus, CardTerminalConfig, CardTerminalInput, CardTerminalSettings, ProviderSettings, SumUpSoloConfig,
+    CardPayment, CardPaymentStatus, CardTerminalConfig, FoundTransaction, CardTerminalInput, CardTerminalSettings, ProviderSettings, SumUpSoloConfig,
     PendingCardPayment, StartedCardPayment, StoredTerminal, TerminalOffer, TerminalReader, TerminalStatus,
 };
 use super::secret;
@@ -26,6 +26,8 @@ impl CardTerminalService {
                 api_key_set: solo.api_key.is_some(),
                 reader_id: solo.reader_id.clone(),
                 reader_name: solo.reader_name.clone(),
+                affiliate_key: solo.affiliate_key.clone(),
+                app_id: solo.app_id.clone(),
             },
         };
         let stored_terminals = others
@@ -118,7 +120,7 @@ impl CardTerminalService {
     pub fn apply(current: &CardTerminalConfig, input: CardTerminalInput) -> Result<CardTerminalConfig, AppError> {
         match input {
             CardTerminalInput::None => Ok(CardTerminalConfig::None),
-            CardTerminalInput::SumUpSolo { merchant_code, api_key } => {
+            CardTerminalInput::SumUpSolo { merchant_code, api_key, affiliate_key, app_id } => {
                 let merchant_code = merchant_code.trim().to_string();
                 if !merchant_code.chars().all(|c| c.is_ascii_alphanumeric()) {
                     return Err(AppError::Validation("Der Händlercode besteht nur aus Buchstaben und Ziffern".into()));
@@ -133,9 +135,26 @@ impl CardTerminalService {
                 };
                 // A terminal is paired to the merchant: another merchant needs its own.
                 let same_merchant = before.merchant_code == merchant_code;
+                let keep_or_set = |new: Option<String>, old: &str| new.map(|text| text.trim().to_string()).unwrap_or_else(|| old.to_string());
+                let affiliate_key = keep_or_set(affiliate_key, &before.affiliate_key);
+                let app_id = keep_or_set(app_id, &before.app_id);
+                if !affiliate_key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+                    return Err(AppError::Validation("Der Affiliate-Key enthält ungültige Zeichen".into()));
+                }
+                // The key is what the SumUp account shows in the list of keys; the app ID is what was typed when creating it.
+                if app_id.starts_with("sup_afk_") {
+                    return Err(AppError::Validation(
+                        "Das ist der Affiliate-Key, nicht die App-ID. Die App-ID ist die «Application identifier», die beim Erstellen des Keys eingegeben wurde".into(),
+                    ));
+                }
+                if app_id.chars().any(char::is_control) || app_id.chars().count() > 100 {
+                    return Err(AppError::Validation("Die App-ID ist ungültig".into()));
+                }
                 Ok(CardTerminalConfig::SumUpSolo(SumUpSoloConfig {
                     merchant_code,
                     api_key,
+                    affiliate_key,
+                    app_id,
                     reader_id: before.reader_id.filter(|_| same_merchant),
                     reader_name: if same_merchant { before.reader_name } else { String::new() },
                 }))
@@ -269,6 +288,14 @@ impl Terminal {
             Terminal::SumUpSolo(terminal) => terminal.cancel_payment().await,
         }
     }
+
+    /// The payment of a phone's Tap to Pay, by what was sent along with it
+    /// (`foreign_id`) or the code the SumUp app reported; none: SumUp doesn't know it (yet).
+    pub async fn find_transaction(&self, foreign_id: &str, code: Option<&str>) -> Result<Option<FoundTransaction>, AppError> {
+        match self {
+            Terminal::SumUpSolo(terminal) => terminal.find_transaction(foreign_id, code).await,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -276,7 +303,7 @@ mod tests {
     use super::*;
 
     fn input(merchant: &str, key: Option<&str>) -> CardTerminalInput {
-        CardTerminalInput::SumUpSolo { merchant_code: merchant.into(), api_key: key.map(Into::into) }
+        CardTerminalInput::SumUpSolo { merchant_code: merchant.into(), api_key: key.map(Into::into), affiliate_key: None, app_id: None }
     }
 
     fn solo(config: &CardTerminalConfig) -> &SumUpSoloConfig {

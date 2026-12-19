@@ -296,11 +296,13 @@ export function CheckoutPage() {
   );
 
   /**
-   * A sale left without items or name isn't worth keeping as a tab - if it
-   * was opened here: another till may be working in an empty one of its own.
+   * A sale left without items or name isn't worth keeping as a tab. This
+   * includes one a phone or another till opened and that was emptied here:
+   * it is stored, so nobody is about to fill it. Another till's new empty tab
+   * is never stored, so it is never in the list.
    */
   function dropActiveIfBlank() {
-    if (activeSale && isOwnBlank(activeSale)) openSaleActions.remove(activeSale.id);
+    if (activeSale && isBlankOpenSale(activeSale)) openSaleActions.remove(activeSale.id);
   }
 
   function selectSale(id: string) {
@@ -608,6 +610,12 @@ export function CheckoutPage() {
                     />
                   </FormField>
                 </div>
+              )}
+              {lines.length === 0 && !isOwnBlank(activeSale) && (
+                // An emptied tab from a phone (or with a name) stays; it can be removed without adding something first.
+                <Button type="button" variant="secondary" onClick={() => void cancelSale()}>
+                  Verkauf abbrechen
+                </Button>
               )}
               {lines.length > 0 && (
                 <CheckoutBar
