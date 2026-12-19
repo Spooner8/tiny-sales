@@ -72,7 +72,7 @@ export async function saleReceiptDocument(
     lines.push(text(`  ${code}`));
     const discountNote = lineDiscountNote(item);
     if (discountNote) lines.push(text(`  ${discountNote}`));
-    if (item.note) lines.push(text(`  ${item.note}`));
+    if (item.note) for (const row of item.note.split(/\r?\n/)) lines.push(text(`  ${row}`));
     lines.push(
       columns(`  ${item.quantity} x ${formatItemPrice(item.unitPriceCents)}`, formatItemPrice(item.lineTotalCents)),
     );

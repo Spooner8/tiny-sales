@@ -68,7 +68,8 @@ pub async fn session(app: &AppHandle, device: &PairedDevice) -> Result<DisplaySe
     };
     Ok(DisplaySession {
         shop_name: if profile.name.trim().is_empty() { "Tiny Sales".into() } else { profile.name },
-        logo: profile.logo,
+        // The display's own image, so that it can suit the display's background.
+        logo: profile.display_logo.or(profile.logo),
         till_name: till_name(app, device.till_id.as_deref().unwrap_or(MAIN_TILL_ID)),
         thanks,
     })

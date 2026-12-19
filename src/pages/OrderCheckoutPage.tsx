@@ -66,6 +66,7 @@ export function OrderCheckoutPage() {
               quantity: item.quantity,
               unitPriceCents: item.unitPriceCents,
               listPriceCents: item.listPriceCents,
+              detail: item.note,
             })),
             displayDiscount,
             saleDiscountCents(displayLines, displayDiscount),

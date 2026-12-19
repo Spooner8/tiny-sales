@@ -24,6 +24,8 @@ pub struct CompanyProfile {
     pub logo: Option<String>,
     /// Optional square mark for the collapsed menu as a data URL.
     pub logo_mark: Option<String>,
+    /// Image for the customer display as a data URL; without one the logo is shown.
+    pub display_logo: Option<String>,
     /// Account for the QR payment part of invoices (IBAN or QR-IBAN).
     pub iban: String,
     /// Payment term of invoices in days.

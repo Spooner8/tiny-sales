@@ -216,6 +216,7 @@ function SaleView({
                 {line.quantity} × {formatItemPrice(line.unitPriceCents)}
                 {line.note && ` (${line.note})`}
               </span>
+              {line.detail && <span className="d-line-detail">{line.detail}</span>}
             </div>
             <span className="d-line-total">{formatItemPrice(line.totalCents)}</span>
           </li>

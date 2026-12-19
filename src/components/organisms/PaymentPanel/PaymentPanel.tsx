@@ -50,6 +50,10 @@ export interface PaymentPanelProps {
   onCancel?: () => void;
   /** Leads back to the cart without cancelling the sale. */
   onBack?: () => void;
+  /** The method was chosen before (at the checkout's buttons) and is only shown here. */
+  paymentMethodLocked?: boolean;
+  /** Shows the production sheet of the sale; without it there is no such button. */
+  onProductionSheet?: () => void;
 }
 
 function centsToInput(cents: number): string {
@@ -82,6 +86,8 @@ export function PaymentPanel({
   onReviewChange,
   onCancel,
   onBack,
+  paymentMethodLocked,
+  onProductionSheet,
 }: PaymentPanelProps) {
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
   const hasDiscountedLines = lines.some((line) => line.discounted);
@@ -180,6 +186,11 @@ export function PaymentPanel({
           <Button type="button" variant="secondary" disabled={submitting} onClick={leaveReview}>
             Zurück
           </Button>
+          {onProductionSheet && (
+            <Button type="button" variant="secondary" onClick={onProductionSheet}>
+              Produktionsschein
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -208,19 +219,26 @@ export function PaymentPanel({
         <dd className="payment-summary-total">{formatChf(totalCents)} CHF</dd>
       </dl>
 
-      <div className="payment-method-field">
-        <FormField label="Zahlart" htmlFor="payment-method">
-          <Select
-            id="payment-method"
-            value={paymentMethod}
-            onValueChange={(value) => {
-              setPaymentMethod(value as PaymentMethod);
-              resetDenominations();
-            }}
-            options={paymentMethods.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }))}
-          />
-        </FormField>
-      </div>
+      {paymentMethodLocked ? (
+        <dl className="payment-summary">
+          <dt>Zahlart</dt>
+          <dd>{PAYMENT_METHOD_LABELS[paymentMethod]}</dd>
+        </dl>
+      ) : (
+        <div className="payment-method-field">
+          <FormField label="Zahlart" htmlFor="payment-method">
+            <Select
+              id="payment-method"
+              value={paymentMethod}
+              onValueChange={(value) => {
+                setPaymentMethod(value as PaymentMethod);
+                resetDenominations();
+              }}
+              options={paymentMethods.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }))}
+            />
+          </FormField>
+        </div>
+      )}
 
       {paymentMethod === "Cash" && (
         <div className="cash-panel">
@@ -299,6 +317,11 @@ export function PaymentPanel({
         {onBack && (
           <Button type="button" variant="secondary" disabled={submitting} onClick={onBack}>
             Zurück zum Warenkorb
+          </Button>
+        )}
+        {onProductionSheet && (
+          <Button type="button" variant="secondary" onClick={onProductionSheet}>
+            Produktionsschein
           </Button>
         )}
         {onCancel && (

@@ -1,10 +1,10 @@
 import { Pencil } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { ChangeEvent, FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { ChangeEvent, FormEvent, TextareaHTMLAttributes } from "react";
 
 import { ApiError, forgetToken, getToken, pair, phoneApi } from "./api";
 import type { PhoneArticle, PhoneSaleSent, PhoneSession } from "./api";
-import { addToCart, EMPTY_CART, loadCart, saveCart, setNote, setQuantity } from "./cart";
+import { addToCart, EMPTY_CART, loadCart, saveCart, setNote, setNotePreset, setQuantity } from "./cart";
 import type { Cart } from "./cart";
 import { readQrCode } from "./scan";
 import { findArticleByCode, matchesArticleSearch } from "../lib/articleCode";
@@ -186,7 +186,7 @@ export function MobileApp() {
     try {
       const result = await phoneApi.sendSale({
         label: cart.label.trim() || null,
-        items: cart.items.map(({ articleId, quantity, note }) => ({ articleId, quantity, note: note.trim() || null })),
+        items: cart.items.map(({ articleId, quantity, note, notePreset }) => ({ articleId, quantity, note: note.trim() || null, notePreset: notePreset || null })),
       });
       setSent(result);
       updateCart(() => EMPTY_CART);
@@ -308,7 +308,8 @@ export function MobileApp() {
             );
           }
           const free = available(article);
-          const noteShown = item.note !== "" || openNotes.has(item.articleId);
+          const noteShown = item.note !== "" || item.notePreset !== "" || openNotes.has(item.articleId);
+          const presets = [...(session?.notePresets ?? [])].sort((a, b) => a.localeCompare(b, "de", { sensitivity: "base" }));
           return (
             <li key={item.articleId} className="m-line">
               <div className="m-line-text">
@@ -353,23 +354,41 @@ export function MobileApp() {
                 </div>
                 <span className="m-line-total">{formatChf(article.salePriceCents * item.quantity)}</span>
               </div>
+              {noteShown && presets.length + (item.notePreset ? 1 : 0) > 0 && (
+                <select
+                  className="m-note"
+                  value={item.notePreset}
+                  onChange={(e) => {
+                    const notePreset = e.target.value;
+                    updateCart((current) => setNotePreset(current, item.articleId, notePreset));
+                  }}
+                  aria-label={`Zusatztext zu ${article.name}`}
+                >
+                  <option value="">– kein Text –</option>
+                  {/* Removed or deactivated at the till since: still what was picked. */}
+                  {item.notePreset && !presets.includes(item.notePreset) && (
+                    <option value={item.notePreset}>{item.notePreset}</option>
+                  )}
+                  {presets.map((text) => (
+                    <option key={text} value={text}>
+                      {text}
+                    </option>
+                  ))}
+                </select>
+              )}
               {noteShown && (
-                <input
+                <AutoGrowNote
                   className="m-note"
                   value={item.note}
                   maxLength={MAX_NOTE_LENGTH}
                   // To type right away, but not when the page is opened with a note already there.
-                  autoFocus={item.note === ""}
+                  autoFocus={item.note === "" && item.notePreset === ""}
                   // Stays open when its text is deleted again.
                   onFocus={() => setOpenNotes((open) => new Set(open).add(item.articleId))}
                   onChange={(e) => {
                     const note = e.target.value;
                     updateCart((current) => setNote(current, item.articleId, note));
                   }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") e.currentTarget.blur();
-                  }}
-                  enterKeyHint="done"
                   placeholder="Zusatzinfo, z.B. Name zum Bedrucken"
                   aria-label={`Zusatzinfo zu ${article.name}`}
                 />
@@ -403,6 +422,24 @@ export function MobileApp() {
         )}
       </footer>
     </main>
+  );
+}
+
+/** A text field one line high that grows as soon as the text needs more. */
+function AutoGrowNote(props: TextareaHTMLAttributes<HTMLTextAreaElement>) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = ref.current;
+    if (!field) return;
+    field.style.height = "0px";
+    field.style.height = `${field.scrollHeight}px`;
+  }, [props.value]);
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      {...props}
+    />
   );
 }
 

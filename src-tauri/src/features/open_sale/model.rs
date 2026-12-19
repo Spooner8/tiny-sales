@@ -28,6 +28,10 @@ pub struct OpenSaleItem {
     /// Extra information for this article as typed, e.g. "Name: Lena".
     #[serde(default)]
     pub note: String,
+    /// The text picked from the presets, kept apart from `note`; the two together
+    /// (separated by a space where both exist) are the extra information.
+    #[serde(default)]
+    pub note_preset: String,
 }
 
 /// An article of a sale prepared elsewhere (on a phone).
@@ -37,6 +41,8 @@ pub struct PreparedOpenSaleItem {
     pub quantity: i64,
     /// Extra information for this article; empty for none.
     pub note: String,
+    /// The text picked from the presets; empty for none.
+    pub note_preset: String,
 }
 
 /// A sale started at the checkout but not completed yet. Its items reserve

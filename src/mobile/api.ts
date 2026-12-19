@@ -24,6 +24,8 @@ export interface PhoneSession {
   deviceName: string;
   shopName: string;
   expiresAt: number;
+  /** The texts to pick from for an article's extra information. */
+  notePresets: string[];
 }
 
 export interface PhoneSaleSent {
@@ -82,6 +84,6 @@ export async function pair(secret: string, name: string): Promise<void> {
 export const phoneApi = {
   session: () => request<PhoneSession>("/api/phone/session"),
   articles: () => request<PhoneArticle[]>("/api/phone/articles"),
-  sendSale: (sale: { label: string | null; items: { articleId: number; quantity: number; note: string | null }[] }) =>
+  sendSale: (sale: { label: string | null; items: { articleId: number; quantity: number; note: string | null; notePreset: string | null }[] }) =>
     request<PhoneSaleSent>("/api/phone/sales", { method: "POST", body: JSON.stringify(sale) }),
 };

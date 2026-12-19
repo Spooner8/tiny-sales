@@ -14,5 +14,10 @@ declare module "@tanstack/react-table" {
     filterable?: boolean;
     /** CSS class for the column's header and body cells, e.g. "col-name". */
     className?: string;
+    /**
+     * What the column is sorted by, where its text isn't suitable: a date or
+     * an amount shown formatted would sort as text ("15.12." before "3.1.").
+     */
+    sortValue?: (row: TData) => string | number;
   }
 }

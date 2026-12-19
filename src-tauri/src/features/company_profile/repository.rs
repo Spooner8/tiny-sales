@@ -10,7 +10,7 @@ impl CompanyProfileRepository {
     pub async fn get(pool: &SqlitePool) -> Result<CompanyProfile, AppError> {
         let profile = sqlx::query_as::<_, CompanyProfile>(
             "SELECT name, street, postal_city, phone, website, vat_number, receipt_thanks, receipt_signature,
-                    receipt_thanks_informal, receipt_signature_informal, checkout_address_form, logo, logo_mark,
+                    receipt_thanks_informal, receipt_signature_informal, checkout_address_form, logo, logo_mark, display_logo,
                     iban, invoice_payment_days, vat_rate_percent, reminder_payment_days, reminder_fee_cents
              FROM company_profile WHERE id = 1",
         )
@@ -24,7 +24,7 @@ impl CompanyProfileRepository {
             "UPDATE company_profile SET
                 name = ?, street = ?, postal_city = ?, phone = ?, website = ?, vat_number = ?,
                 receipt_thanks = ?, receipt_signature = ?, receipt_thanks_informal = ?,
-                receipt_signature_informal = ?, checkout_address_form = ?, logo = ?, logo_mark = ?,
+                receipt_signature_informal = ?, checkout_address_form = ?, logo = ?, logo_mark = ?, display_logo = ?,
                 iban = ?, invoice_payment_days = ?, vat_rate_percent = ?, reminder_payment_days = ?,
                 reminder_fee_cents = ?, updated_at = CURRENT_TIMESTAMP
              WHERE id = 1",
@@ -42,6 +42,7 @@ impl CompanyProfileRepository {
         .bind(&profile.checkout_address_form)
         .bind(&profile.logo)
         .bind(&profile.logo_mark)
+        .bind(&profile.display_logo)
         .bind(&profile.iban)
         .bind(profile.invoice_payment_days)
         .bind(profile.vat_rate_percent)
