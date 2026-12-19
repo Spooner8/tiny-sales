@@ -11,6 +11,8 @@ export interface CustomerDisplayLine {
   totalCents: number;
   /** e.g. "statt 25.00" for a reduced price. */
   note: string | null;
+  /** The extra information on the article (e.g. a name to print); line breaks kept. */
+  detail?: string | null;
 }
 
 export interface CustomerDisplayPayment {

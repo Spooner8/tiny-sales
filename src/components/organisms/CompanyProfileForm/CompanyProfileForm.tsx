@@ -10,7 +10,7 @@ import type { CompanyProfile } from "../../../types/companyProfile";
 /** The part of the profile this form edits. */
 export type CompanyDetails = Pick<
   CompanyProfile,
-  "name" | "street" | "postalCity" | "phone" | "website" | "vatNumber" | "logo" | "logoMark"
+  "name" | "street" | "postalCity" | "phone" | "website" | "vatNumber" | "logo" | "logoMark" | "displayLogo"
 >;
 
 export interface CompanyProfileFormProps {
@@ -23,7 +23,7 @@ export interface CompanyProfileFormProps {
   onChange?: () => void;
 }
 
-type TextField = Exclude<keyof CompanyDetails, "logo" | "logoMark">;
+type TextField = Exclude<keyof CompanyDetails, "logo" | "logoMark" | "displayLogo">;
 
 const TEXT_FIELDS: { key: TextField; label: string; placeholder: string }[] = [
   { key: "name", label: "Firmenname", placeholder: "z.B. Muster GmbH" },
@@ -51,6 +51,7 @@ export function CompanyProfileForm({
     vatNumber: initial.vatNumber,
     logo: initial.logo,
     logoMark: initial.logoMark,
+    displayLogo: initial.displayLogo,
   });
 
   function update(change: Partial<CompanyDetails>) {
@@ -93,6 +94,13 @@ export function CompanyProfileForm({
           value={values.logoMark}
           onChange={(logoMark) => update({ logoMark })}
           maxSize={256}
+        />
+        <ImageField
+          id="company-display-logo"
+          label="Bild für das Kundendisplay (optional)"
+          hint="Wird auf dem Kundendisplay genau so gezeigt, wie es hochgeladen wurde, ohne Hintergrund. Es sollte zum hellen oder dunklen Hintergrund des Displays passen. Ohne Bild wird das Logo gezeigt."
+          value={values.displayLogo}
+          onChange={(displayLogo) => update({ displayLogo })}
         />
       </div>
 

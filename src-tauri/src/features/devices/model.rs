@@ -233,6 +233,8 @@ pub struct PhoneSession {
     pub device_name: String,
     pub shop_name: String,
     pub expires_at: u64,
+    /// The texts to pick from for an article's extra information (Zusatztexte).
+    pub note_presets: Vec<String>,
 }
 
 /// An article as a phone may add it to a sale.
@@ -262,6 +264,9 @@ pub struct PhoneSaleItem {
     /// the till was updated.
     #[serde(default)]
     pub note: Option<String>,
+    /// The text picked from the presets, as the page sends it apart from `note`.
+    #[serde(default)]
+    pub note_preset: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

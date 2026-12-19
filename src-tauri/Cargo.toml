@@ -1,6 +1,6 @@
 [package]
 name = "tiny-sales"
-version = "0.10.0"
+version = "0.11.0"
 description = "Point-of-sale desktop app for small shops"
 authors = ["Swen Löffler"]
 license = "Apache-2.0"
@@ -54,6 +54,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Graphics_Printing",
     "Win32_Devices_Communication",
     "Win32_System_Registry",
+    # Keys of card terminals, encrypted for the Windows user (features/card_terminal/secret.rs).
+    "Win32_Security_Cryptography",
+    "Win32_Foundation",
 ] }
 
 

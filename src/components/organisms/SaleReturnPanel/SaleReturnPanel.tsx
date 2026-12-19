@@ -4,6 +4,9 @@ import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
 import { Select } from "../../atoms/Select";
 import { FormField } from "../../molecules/FormField";
+import { useCardTerminalSettingsQuery } from "../../../hooks/useCardTerminal";
+import { hasRefundProvider, isCardOrTwint, refundsAutomatically } from "../../../lib/cardRefund";
+import { isCombined, paymentChoices, terminalMethods } from "../../../lib/paymentChoices";
 import { formatArticleCode } from "../../../lib/articleCode";
 import { formatChf } from "../../../lib/money/change";
 import { refundCents } from "../../../lib/money/discount";
@@ -55,8 +58,6 @@ function linesPerArticle(items: SaleItemDetail[]): SaleItemDetail[] {
   return [...lines.values()];
 }
 
-const PAYMENT_METHOD_OPTIONS = REFUND_METHODS.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }));
-
 export function SaleReturnPanel({ sale, existingReturns, submitting, errorMessage, onSubmit }: SaleReturnPanelProps) {
   const alreadyReturned = useMemo(() => {
     const map = new Map<number, number>();
@@ -70,9 +71,21 @@ export function SaleReturnPanel({ sale, existingReturns, submitting, errorMessag
 
   const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
   // Refunded the way it was paid; an invoice by default back to the account.
+  const { data: cardTerminal } = useCardTerminalSettingsQuery();
+  const terminal = terminalMethods(cardTerminal);
+  const combined = isCombined(terminal);
+  const paidMethod = sale.sale.paymentMethod;
+  // Where the terminal takes card and Twint, they are one entry, which is "Card" here.
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>(
-    paidAtCheckout(sale.sale.paymentMethod) ? sale.sale.paymentMethod : "BankTransfer",
+    paidAtCheckout(paidMethod) ? (combined && paidMethod === "Twint" ? "Card" : paidMethod) : "BankTransfer",
   );
+  const automatic = refundsAutomatically(sale.sale, cardTerminal);
+  // Card and Twint refunds go back to what the sale was paid with: that is what the combined entry
+  // means, and it is how it is booked, also where the list has both.
+  const toCardOrTwint = isCardOrTwint(refundMethod);
+  const bookedMethod: PaymentMethod =
+    toCardOrTwint && isCardOrTwint(paidMethod) && (automatic || combined) ? paidMethod : refundMethod;
+  const atProvider = toCardOrTwint && hasRefundProvider(cardTerminal);
 
   const rows = linesPerArticle(sale.items).map((item) => {
     const already = alreadyReturned.get(item.articleId) ?? 0;
@@ -97,7 +110,7 @@ export function SaleReturnPanel({ sale, existingReturns, submitting, errorMessag
     const items: NewSaleReturnItem[] = Object.entries(returnQuantities)
       .filter(([, qty]) => qty > 0)
       .map(([articleId, quantity]) => ({ articleId: Number(articleId), quantity }));
-    onSubmit({ items, refundMethod });
+    onSubmit({ items, refundMethod: bookedMethod });
   }
 
   const hasSelection = Object.values(returnQuantities).some((qty) => qty > 0);
@@ -175,9 +188,16 @@ export function SaleReturnPanel({ sale, existingReturns, submitting, errorMessag
               id="refund-method"
               value={refundMethod}
               onValueChange={(value) => setRefundMethod(value as PaymentMethod)}
-              options={PAYMENT_METHOD_OPTIONS}
+              options={paymentChoices(REFUND_METHODS, terminal).map((c) => ({ value: c.method, label: c.label }))}
             />
           </FormField>
+          {atProvider && (
+            <p className="muted">
+              {automatic
+                ? "Die Rückerstattung wird nach dem Buchen der Retoure automatisch beim Zahlungsanbieter ausgelöst, auf die ursprüngliche Zahlung."
+                : "Diese Rückerstattung muss im Konto des Zahlungsanbieters von Hand ausgelöst werden: für diesen Verkauf ist keine Zahlung am Terminal oder kein Zugang zu ihrem Anbieter hinterlegt. Die App merkt sie sich, bis sie erledigt ist."}
+            </p>
+          )}
 
           {hasSelection && (
             <p>

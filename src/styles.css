@@ -1046,6 +1046,29 @@
   pointer-events: none;
 }
 
+/* The title of a sortable column is its button; the arrow shows the order. */
+.data-table-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-transform: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+
+.data-table-sort-idle {
+  opacity: 0.35;
+}
+
+.data-table-sort:hover .data-table-sort-idle {
+  opacity: 0.8;
+}
+
 .data-table-header {
   display: inline-flex;
   align-items: center;
@@ -1634,6 +1657,24 @@
 
 .cart-table {
   margin-bottom: 24px;
+}
+
+/* The picked text takes a fifth of the row, the typed note the rest. */
+.cart-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.cart-note-preset {
+  flex: 0 0 20%;
+  min-width: 120px;
+}
+
+.cart-note .cart-note-preset ~ textarea,
+.cart-note > textarea {
+  flex: 1;
+  min-width: 0;
 }
 
 .cart-note-button {
@@ -3151,4 +3192,70 @@
 
 .received-sale-toast-info {
   border-left-color: var(--muted-foreground);
+}
+
+/* Notes may contain line breaks: keep them wherever a note is shown. */
+.invoice-item-detail,
+.receipt-item-note,
+.order-items-note {
+  white-space: pre-line;
+}
+
+/* The window while the customer pays at the card terminal. */
+.card-payment {
+  display: grid;
+  gap: 1rem;
+  text-align: center;
+}
+
+.card-payment-amount {
+  margin: 0;
+  font-size: 2.5rem;
+  font-weight: 700;
+}
+
+.card-terminal-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card-terminal-form h3,
+.card-terminal-form p {
+  margin: 0;
+}
+
+.card-terminal-form .form-actions {
+  margin-top: 4px;
+}
+
+.card-terminal-pairing {
+  margin-top: 1.5rem;
+}
+
+/* Discount and pickup number above the buttons that start the payment. */
+.checkout-extras {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px 24px;
+  margin-bottom: 12px;
+}
+
+.checkout-bar-total small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.open-card-refunds {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--card);
+}
+
+.open-card-refunds h3,
+.open-card-refunds p {
+  margin: 0 0 8px;
 }

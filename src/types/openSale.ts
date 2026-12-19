@@ -7,6 +7,8 @@ export interface OpenSaleItem {
   discount: LineDiscountDraft;
   /** Extra information for this article as typed, printed on all documents; empty for none. */
   note: string;
+  /** The text picked from the presets (Zusatztexte), kept apart from `note`; empty for none. */
+  notePreset: string;
 }
 
 /**

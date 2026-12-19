@@ -53,6 +53,7 @@ impl CompanyProfileService {
             checkout_address_form: input.checkout_address_form,
             logo: Self::validate_image(input.logo, "Logo")?,
             logo_mark: Self::validate_image(input.logo_mark, "Logo-Symbol")?,
+            display_logo: Self::validate_image(input.display_logo, "Bild für das Kundendisplay")?,
             iban: qr_bill::format_iban(&iban),
             invoice_payment_days: input.invoice_payment_days,
             vat_rate_percent: input.vat_rate_percent,

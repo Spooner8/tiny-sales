@@ -94,6 +94,9 @@ export interface CompleteCustomerOrder {
   paymentMethod: PaymentMethod;
   cashGivenCents: number | null;
   discount: SaleDiscount | null;
+  /** What the card terminal reported for the payment, to refund it there. */
+  cardPaymentRef?: string | null;
+  cardProvider?: string | null;
 }
 
 export interface CompletedCustomerOrder {

@@ -17,7 +17,7 @@ use crate::error::AppError;
 use crate::features::invoice::service::InvoiceService;
 use crate::features::{
     article, company_profile, customer, customer_order, invoice, label_template, open_sale, option_group,
-    product_group, product_subgroup, sale, sale_return, settings,
+    note_preset, product_group, product_subgroup, sale, sale_return, settings,
 };
 use crate::state::AppState;
 
@@ -75,6 +75,10 @@ offered! {
     settings::get_test_mode();
     company_profile::get_company_profile();
     company_profile::save_company_profile(input);
+    note_preset::list_note_presets();
+    note_preset::create_note_preset(input);
+    note_preset::update_note_preset(input);
+    note_preset::deactivate_note_preset(id);
     product_group::list_product_groups();
     product_group::create_product_group(input);
     product_group::update_product_group(input);

@@ -7,9 +7,27 @@
   --d-muted: #9ca3af;
   --d-border: #2f3440;
   --d-accent: #60a5fa;
+  --d-accent-text: #0b1220;
+  --d-warn: #7c2d12;
+  --d-warn-text: #f3f4f6;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-variant-numeric: tabular-nums;
-  color-scheme: dark;
+  color-scheme: light dark;
+}
+
+/* Follows the device's setting of the browser. */
+@media (prefers-color-scheme: light) {
+  :root {
+    --d-bg: #f3f4f6;
+    --d-card: #ffffff;
+    --d-text: #111318;
+    --d-muted: #6b7280;
+    --d-border: #d1d5db;
+    --d-accent: #1d4ed8;
+    --d-accent-text: #ffffff;
+    --d-warn: #fed7aa;
+    --d-warn-text: #7c2d12;
+  }
 }
 
 * {
@@ -51,14 +69,11 @@ body {
   color: var(--d-muted);
 }
 
-/* The logo on a white card, as logos are made for paper. */
+/* The image as uploaded: no card, no background. */
 .d-logo {
   max-width: 60vw;
   max-height: 22vh;
   object-fit: contain;
-  padding: 1.5vmin 2.5vmin;
-  background: white;
-  border-radius: 1.5vmin;
 }
 
 .d-shop-name {
@@ -178,7 +193,8 @@ body {
   transform: translateX(-50%);
   padding: 0.6em 1.2em;
   border-radius: 999px;
-  background: #7c2d12;
+  background: var(--d-warn);
+  color: var(--d-warn-text);
   font-size: 0.7em;
 }
 
@@ -205,8 +221,16 @@ body {
   padding: 0.5em 1.2em;
   border-radius: 999px;
   background: var(--d-accent);
-  color: #0b1220;
+  color: var(--d-accent-text);
   font-size: 0.7em;
   font-weight: 600;
   pointer-events: none;
+}
+
+/* The extra information on an article, e.g. the name to print; line breaks kept. */
+.d-line-detail {
+  display: block;
+  font-size: 0.85em;
+  font-style: italic;
+  white-space: pre-line;
 }

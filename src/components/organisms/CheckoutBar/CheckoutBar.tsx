@@ -1,11 +1,15 @@
 import { Button } from "../../atoms/Button";
 import { formatChf } from "../../../lib/money/change";
-import { CHECKOUT_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "../../../types/sale";
+import { useCardTerminalSettingsQuery } from "../../../hooks/useCardTerminal";
+import { paymentChoices, terminalMethods } from "../../../lib/paymentChoices";
+import { CHECKOUT_PAYMENT_METHODS } from "../../../types/sale";
 import type { PaymentMethod } from "../../../types/sale";
 
 export interface CheckoutBarProps {
-  /** Of the cart, before the sale discount, which is given on the payment screen. */
-  subtotalCents: number;
+  /** Of the cart, after the sale discount. */
+  totalCents: number;
+  /** The sale discount in it, shown if there is one. */
+  discountCents: number;
   /** A line discount is invalid, say. */
   blocked: boolean;
   onPay: (method: PaymentMethod) => void;
@@ -13,17 +17,20 @@ export interface CheckoutBarProps {
 }
 
 /** Below the cart: the total and one large button per payment method, as on any till. */
-export function CheckoutBar({ subtotalCents, blocked, onPay, onCancel }: CheckoutBarProps) {
+export function CheckoutBar({ totalCents, discountCents, blocked, onPay, onCancel }: CheckoutBarProps) {
+  const { data: terminal } = useCardTerminalSettingsQuery();
+  const choices = paymentChoices(CHECKOUT_PAYMENT_METHODS, terminalMethods(terminal));
   return (
     <div className="checkout-bar">
       <div className="checkout-bar-total">
         <span>Total</span>
-        <strong>{formatChf(subtotalCents)} CHF</strong>
+        <strong>{formatChf(totalCents)} CHF</strong>
+        {discountCents > 0 && <small>inkl. Rabatt −{formatChf(discountCents)}</small>}
       </div>
       <div className="checkout-bar-methods">
-        {CHECKOUT_PAYMENT_METHODS.map((method) => (
+        {choices.map(({ method, label }) => (
           <Button key={method} type="button" size="lg" disabled={blocked} onClick={() => onPay(method)}>
-            {PAYMENT_METHOD_LABELS[method]}
+            {label}
           </Button>
         ))}
       </div>

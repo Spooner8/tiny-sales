@@ -1,14 +1,17 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "../../atoms/Button";
 import { Input } from "../../atoms/Input";
 import { Select } from "../../atoms/Select";
 import { FormField } from "../../molecules/FormField";
 import { SaleDiscountFields } from "../../molecules/SaleDiscountFields";
+import { CardPaymentDialog } from "../CardPaymentDialog";
+import { useCardTerminalSettingsQuery } from "../../../hooks/useCardTerminal";
+import { isCombined, paymentChoices, paymentLabel, terminalMethods } from "../../../lib/paymentChoices";
 import { breakDownChange, DENOMINATIONS, formatChf } from "../../../lib/money/change";
 import { formatPercent, parseSaleDiscount, saleDiscountCents } from "../../../lib/money/discount";
 import type { DiscountableLine, SaleDiscountDraft } from "../../../lib/money/discount";
-import { CHECKOUT_PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "../../../types/sale";
+import { CHECKOUT_PAYMENT_METHODS } from "../../../types/sale";
 import type { PaymentMethod, SaleDiscount } from "../../../types/sale";
 
 export interface PaymentConfirmDetails {
@@ -16,6 +19,11 @@ export interface PaymentConfirmDetails {
   cashGivenCents: number | null;
   pickupNumber: string | null;
   discount: SaleDiscount | null;
+  /** Set when the card terminal already took this amount: the sale has to be booked, whatever happens. */
+  cardChargedCents?: number;
+  /** What the terminal reported for that payment, kept with the sale to refund it. */
+  cardPaymentRef?: string | null;
+  cardProvider?: string | null;
 }
 
 export interface PaymentPanelProps {
@@ -50,6 +58,25 @@ export interface PaymentPanelProps {
   onCancel?: () => void;
   /** Leads back to the cart without cancelling the sale. */
   onBack?: () => void;
+  /**
+   * What is paid and how the cashier calls it. Needed to pay at the card
+   * terminal: the reference makes a payment started twice for the same sale
+   * one (it is never charged again), the name is shown in the settings if
+   * the sale isn't booked after all.
+   */
+  paymentReference?: string;
+  paymentName?: string;
+  /**
+   * The sale discount is given elsewhere (at the checkout, before the method
+   * is chosen). Together with `paymentMethodLocked`, a method other than cash
+   * has nothing to enter: the panel opens at the confirmation, and a terminal
+   * gets the amount right away.
+   */
+  discountFieldsHidden?: boolean;
+  /** The method was chosen before (at the checkout's buttons) and is only shown here. */
+  paymentMethodLocked?: boolean;
+  /** Shows the production sheet of the sale; without it there is no such button. */
+  onProductionSheet?: () => void;
 }
 
 function centsToInput(cents: number): string {
@@ -82,6 +109,11 @@ export function PaymentPanel({
   onReviewChange,
   onCancel,
   onBack,
+  paymentMethodLocked,
+  onProductionSheet,
+  paymentReference,
+  paymentName,
+  discountFieldsHidden,
 }: PaymentPanelProps) {
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
   const hasDiscountedLines = lines.some((line) => line.discounted);
@@ -97,6 +129,14 @@ export function PaymentPanel({
   // The payment to confirm before it is booked. The inputs above keep their
   // state meanwhile, so going back shows them as they were.
   const [review, setReview] = useState<PaymentConfirmDetails | null>(null);
+  // Paying by card goes through the card terminal, if this computer has one.
+  const { data: cardTerminal } = useCardTerminalSettingsQuery();
+  const [cardDialog, setCardDialog] = useState(false);
+  // Once the terminal took the money, the sale must be booked, not charged again.
+  const [cardPaid, setCardPaid] = useState<{ cents: number; method: PaymentMethod; ref: string | null; provider: string | null } | null>(null);
+  const terminal = terminalMethods(cardTerminal);
+  const skipsInput = discountFieldsHidden === true && paymentMethodLocked === true && paymentMethod !== "Cash";
+  const viaTerminal = (method: PaymentMethod) => paymentReference !== undefined && terminal.includes(method);
 
   const parsedCents = parseCashInput(cashInput);
   const cashInvalid = parsedCents === null;
@@ -130,11 +170,25 @@ export function PaymentPanel({
     };
     setReview(details);
     onReviewChange?.(details);
+    if (skipsInput && viaTerminal(paymentMethod)) setCardDialog(true);
+  }
+
+  // Nothing to enter for a method other than cash: straight to the confirmation.
+  useEffect(() => {
+    if (skipsInput) startReview();
+  }, []);
+
+  function book(details: PaymentConfirmDetails) {
+    if (cardPaid !== null) onConfirm({ ...details, paymentMethod: cardPaid.method, cardChargedCents: cardPaid.cents, cardPaymentRef: cardPaid.ref, cardProvider: cardPaid.provider });
+    else if (viaTerminal(details.paymentMethod)) setCardDialog(true);
+    else onConfirm(details);
   }
 
   function leaveReview() {
     setReview(null);
     onReviewChange?.(null);
+    // There is no input page to go back to.
+    if (skipsInput) onBack?.();
   }
 
   if (review) {
@@ -146,7 +200,7 @@ export function PaymentPanel({
           <dt className="payment-summary-total">Total</dt>
           <dd className="payment-summary-total">{formatChf(totalCents)} CHF</dd>
           <dt>Zahlart</dt>
-          <dd>{PAYMENT_METHOD_LABELS[review.paymentMethod]}</dd>
+          <dd>{paymentLabel(review.paymentMethod, terminal)}</dd>
           {cash && (
             <>
               <dt>Gegeben</dt>
@@ -171,15 +225,52 @@ export function PaymentPanel({
           Erst mit «{bookLabel}» wird der Verkauf gespeichert. Mit «Zurück» lassen sich Zahlart und Betrag noch ändern.
         </p>
 
+        {cardPaid !== null && (
+          <p className="field-error">
+            Die Karte wurde bereits belastet. Der Verkauf muss jetzt verbucht werden, damit nicht ein zweites Mal bezahlt wird.
+          </p>
+        )}
         {errorMessage && <p className="field-error">{errorMessage}</p>}
+        {cardDialog && (
+          <CardPaymentDialog
+            amountCents={totalCents}
+            reference={paymentReference ?? ""}
+            name={paymentName ?? ""}
+            onPaid={(paidWith, paymentRef) => {
+              // Where the terminal takes card and Twint, it says which one the customer used.
+              const method: PaymentMethod =
+                isCombined(terminal) && paidWith ? (paidWith === "twint" ? "Twint" : "Card") : review.paymentMethod;
+              setCardDialog(false);
+              const provider = cardTerminal?.provider ?? null;
+              setCardPaid({ cents: totalCents, method, ref: paymentRef, provider });
+              onConfirm({
+                ...review,
+                paymentMethod: method,
+                cardChargedCents: totalCents,
+                cardPaymentRef: paymentRef,
+                cardProvider: provider,
+              });
+            }}
+            // Failed or given up: back to the step before, where another method can be chosen.
+            onClose={() => {
+              setCardDialog(false);
+              leaveReview();
+            }}
+          />
+        )}
 
         <div className="form-actions">
-          <Button type="button" autoFocus disabled={submitting} onClick={() => onConfirm(review)}>
+          <Button type="button" autoFocus disabled={submitting} onClick={() => book(review)}>
             {submitting ? "Wird verbucht..." : bookLabel}
           </Button>
-          <Button type="button" variant="secondary" disabled={submitting} onClick={leaveReview}>
+          <Button type="button" variant="secondary" disabled={submitting || cardPaid !== null} onClick={leaveReview}>
             Zurück
           </Button>
+          {onProductionSheet && (
+            <Button type="button" variant="secondary" onClick={onProductionSheet}>
+              Produktionsschein
+            </Button>
+          )}
         </div>
       </div>
     );
@@ -187,13 +278,15 @@ export function PaymentPanel({
 
   return (
     <div className="payment-panel">
-      <SaleDiscountFields
-        draft={discountDraft}
-        onChange={onDiscountDraftChange}
-        subtotalCents={subtotalCents}
-        hasDiscountedLines={hasDiscountedLines}
-        error={discountError}
-      />
+      {!discountFieldsHidden && (
+        <SaleDiscountFields
+          draft={discountDraft}
+          onChange={onDiscountDraftChange}
+          subtotalCents={subtotalCents}
+          hasDiscountedLines={hasDiscountedLines}
+          error={discountError}
+        />
+      )}
 
       <dl className="payment-summary">
         {discountCents > 0 && (
@@ -208,19 +301,26 @@ export function PaymentPanel({
         <dd className="payment-summary-total">{formatChf(totalCents)} CHF</dd>
       </dl>
 
-      <div className="payment-method-field">
-        <FormField label="Zahlart" htmlFor="payment-method">
-          <Select
-            id="payment-method"
-            value={paymentMethod}
-            onValueChange={(value) => {
-              setPaymentMethod(value as PaymentMethod);
-              resetDenominations();
-            }}
-            options={paymentMethods.map((m) => ({ value: m, label: PAYMENT_METHOD_LABELS[m] }))}
-          />
-        </FormField>
-      </div>
+      {paymentMethodLocked ? (
+        <dl className="payment-summary">
+          <dt>Zahlart</dt>
+          <dd>{paymentLabel(paymentMethod, terminal)}</dd>
+        </dl>
+      ) : (
+        <div className="payment-method-field">
+          <FormField label="Zahlart" htmlFor="payment-method">
+            <Select
+              id="payment-method"
+              value={paymentMethod}
+              onValueChange={(value) => {
+                setPaymentMethod(value as PaymentMethod);
+                resetDenominations();
+              }}
+              options={paymentChoices(paymentMethods, terminal).map((c) => ({ value: c.method, label: c.label }))}
+            />
+          </FormField>
+        </div>
+      )}
 
       {paymentMethod === "Cash" && (
         <div className="cash-panel">
@@ -299,6 +399,11 @@ export function PaymentPanel({
         {onBack && (
           <Button type="button" variant="secondary" disabled={submitting} onClick={onBack}>
             Zurück zum Warenkorb
+          </Button>
+        )}
+        {onProductionSheet && (
+          <Button type="button" variant="secondary" onClick={onProductionSheet}>
+            Produktionsschein
           </Button>
         )}
         {onCancel && (

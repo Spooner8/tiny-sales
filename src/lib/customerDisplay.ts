@@ -13,6 +13,8 @@ export interface DisplayItem {
   unitPriceCents: number;
   /** The regular price; a lower unit price shows "statt …". */
   listPriceCents: number;
+  /** The extra information on the article. */
+  detail?: string | null;
 }
 
 export function displayLine(item: DisplayItem): CustomerDisplayLine {
@@ -21,6 +23,7 @@ export function displayLine(item: DisplayItem): CustomerDisplayLine {
     quantity: item.quantity,
     unitPriceCents: item.unitPriceCents,
     totalCents: item.unitPriceCents * item.quantity,
+    detail: item.detail || null,
     note: item.unitPriceCents < item.listPriceCents ? `statt ${formatChf(item.listPriceCents)}` : null,
   };
 }
