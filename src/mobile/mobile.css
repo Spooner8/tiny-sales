@@ -208,6 +208,22 @@ body {
   font-weight: 600;
 }
 
+.m-actions[inert],
+.m-search[inert],
+.m-cart[inert] {
+  opacity: 0.55;
+}
+
+.m-pay {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--m-card);
+  border: 1px solid var(--m-border);
+}
+
 .m-cart {
   list-style: none;
   margin: 0;

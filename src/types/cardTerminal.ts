@@ -10,6 +10,9 @@ export type ProviderSettings =
       apiKeySet: boolean;
       readerId: string | null;
       readerName: string;
+      /** For Tap to Pay on a phone; no secret. */
+      affiliateKey: string;
+      appId: string;
     };
 
 /** Which payment methods of the checkout a terminal takes; each provider says it. */
@@ -70,7 +73,14 @@ export type CardTerminalProvider = ProviderSettings["provider"];
 /** What is saved; a key left out keeps the saved one. */
 export type CardTerminalInput =
   | { provider: "none" }
-  | { provider: "sumUpSolo"; merchantCode: string; apiKey: string | null };
+  | {
+      provider: "sumUpSolo";
+      merchantCode: string;
+      apiKey: string | null;
+      /** Left out: the saved one stays. Empty: removed. */
+      affiliateKey?: string;
+      appId?: string;
+    };
 
 export interface TerminalStatus {
   online: boolean;

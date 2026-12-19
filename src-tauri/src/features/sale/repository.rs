@@ -202,6 +202,15 @@ impl SaleRepository {
     /// Sales and returns in the date range, newest first. Each return is its
     /// own entry on the day it was booked, with the refund as a negative
     /// total, like the revenue statistics count it.
+    /// Whether a sale was booked for the card payment with this reference (the provider's own).
+    pub async fn exists_with_card_payment_ref(pool: &SqlitePool, reference: &str) -> Result<bool, AppError> {
+        Ok(sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM sale WHERE card_payment_ref = ?")
+            .bind(reference)
+            .fetch_one(pool)
+            .await?
+            > 0)
+    }
+
     pub async fn list(pool: &SqlitePool, from: &str, to: &str) -> Result<Vec<SaleListEntry>, AppError> {
         let rows = sqlx::query_as::<_, SaleListRow>(&format!(
             "SELECT sale.id as sale_id, NULL as return_id, sale.timestamp as timestamp, sale.payment_method as payment_method,

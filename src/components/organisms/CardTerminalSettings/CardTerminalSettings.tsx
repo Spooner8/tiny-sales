@@ -153,6 +153,8 @@ function SumUpSoloForm({
   const test = useTestCardTerminal();
   const [merchantCode, setMerchantCode] = useState(saved?.merchantCode ?? kept?.merchantCode ?? "");
   const [apiKey, setApiKey] = useState("");
+  const [affiliateKey, setAffiliateKey] = useState(saved?.affiliateKey ?? "");
+  const [appId, setAppId] = useState(saved?.appId ?? "");
   const [pairingCode, setPairingCode] = useState("");
   const [readerName, setReaderName] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
@@ -161,7 +163,11 @@ function SumUpSoloForm({
     e.preventDefault();
     setSavedNotice(false);
     save.mutate(
-      { provider: "sumUpSolo", merchantCode, apiKey: apiKey.trim() ? apiKey : null },
+      { provider: "sumUpSolo", merchantCode, apiKey: apiKey.trim() ? apiKey : null,
+        // Nothing saved yet and nothing typed: a kept access of earlier keeps its values.
+        affiliateKey: saved || affiliateKey ? affiliateKey : undefined,
+        appId: saved || appId ? appId : undefined,
+      },
       {
         onSuccess: () => {
           setApiKey("");
@@ -208,6 +214,30 @@ function SumUpSoloForm({
           Den Schlüssel erstellst du im SumUp-Konto (me.sumup.com) unter Einstellungen → Für Entwickler → API-Schlüssel. Er
           wird nur verschlüsselt auf diesem Computer gespeichert, für dein Windows-Benutzerkonto, und nie wieder angezeigt.
         </p>
+        <h3>Tap to Pay am Handy (optional)</h3>
+        <p className="muted">
+          Damit am Handy direkt mit der Karte bezahlt werden kann, öffnet das Handy die SumUp-App (Business) und nimmt die
+          Zahlung mit Tap to Pay an. Die SumUp-App muss auf dem Handy installiert und angemeldet sein. Der Affiliate-Key
+          stammt aus dem SumUp-Konto unter Einstellungen → Für Entwickler → Affiliate-Keys. Es ist kein Geheimnis.
+        </p>
+        <FormField label="Affiliate-Key" htmlFor="sumup-affiliate-key">
+          <Input
+            id="sumup-affiliate-key"
+            value={affiliateKey}
+            onChange={(e) => setAffiliateKey(e.target.value)}
+            placeholder="sup_afk_… (leer lassen, wenn nicht genutzt)"
+            autoComplete="off"
+          />
+        </FormField>
+        <FormField label="App-ID (Application identifier) des Affiliate-Keys, nur Android" htmlFor="sumup-app-id">
+          <Input
+            id="sumup-app-id"
+            value={appId}
+            onChange={(e) => setAppId(e.target.value)}
+            placeholder="wie beim Erstellen des Keys eingegeben"
+            autoComplete="off"
+          />
+        </FormField>
         <div className="form-actions">
           <Button type="submit" disabled={save.isPending || !merchantCode.trim()}>
             {save.isPending ? "Wird gespeichert..." : "Speichern"}

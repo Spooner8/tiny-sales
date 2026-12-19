@@ -16,7 +16,7 @@ use crate::error::AppError;
 
 use super::hub::{hub, PairingError};
 use super::model::{
-    ComputerPaired, ComputerPairing, DeviceKind, DisplayPairingInput, PairedDevice, PhonePaired, PhonePairing, PhoneSale,
+    ComputerPaired, ComputerPairing, DeviceKind, DisplayPairingInput, PairedDevice, PhonePayCheck, PhonePaired, PhonePairing, PhoneSale,
     RemoteCall,
 };
 use super::{display, phone, rpc};
@@ -66,6 +66,8 @@ fn router(app: AppHandle) -> Router {
         .route("/api/phone/session", get(phone_session))
         .route("/api/phone/articles", get(phone_articles))
         .route("/api/phone/sales", post(phone_sale))
+        .route("/api/phone/pay/prepare", post(phone_pay_prepare))
+        .route("/api/phone/pay/check", post(phone_pay_check))
         .route("/api/display/pair", post(pair_display))
         .route("/api/display/session", get(display_session))
         .route("/api/display/state", get(display_state))
@@ -218,6 +220,24 @@ async fn phone_sale(
 ) -> Result<Response, ApiError> {
     let device = device(&app, &headers, DeviceKind::Phone)?;
     Ok(Json(phone::send_sale(&app, &device, input).await?).into_response())
+}
+
+async fn phone_pay_prepare(
+    State(app): State<AppHandle>,
+    headers: HeaderMap,
+    Json(input): Json<PhoneSale>,
+) -> Result<Response, ApiError> {
+    let device = device(&app, &headers, DeviceKind::Phone)?;
+    Ok(Json(phone::prepare_card_payment(&app, &device, input).await?).into_response())
+}
+
+async fn phone_pay_check(
+    State(app): State<AppHandle>,
+    headers: HeaderMap,
+    Json(input): Json<PhonePayCheck>,
+) -> Result<Response, ApiError> {
+    device(&app, &headers, DeviceKind::Phone)?;
+    Ok(Json(phone::check_card_payment(&app, input).await?).into_response())
 }
 
 // ----- Computers -----
