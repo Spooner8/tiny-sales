@@ -26,6 +26,8 @@ export interface PhoneSession {
   expiresAt: number;
   /** The texts to pick from for an article's extra information. */
   notePresets: string[];
+  /** The till can take a card payment started on the phone. */
+  tapToPay: boolean;
 }
 
 export interface PhoneSaleSent {
@@ -81,9 +83,36 @@ export async function pair(secret: string, name: string): Promise<void> {
   localStorage.setItem(TOKEN_KEY, token);
 }
 
+export interface PhonePayPrepared {
+  /** Names the payment; SumUp finds it by this. */
+  paymentId: string;
+  title: string;
+  totalCents: number;
+  affiliateKey: string;
+  appId: string;
+}
+
+export type PhonePayStatus = "paid" | "closed" | "pending" | "failed" | "notFound";
+
+export interface PhonePayResult {
+  status: PhonePayStatus;
+  totalCents: number | null;
+}
+
+export type PhoneSaleInput = {
+  label: string | null;
+  items: { articleId: number; quantity: number; note: string | null; notePreset: string | null }[];
+};
+
 export const phoneApi = {
   session: () => request<PhoneSession>("/api/phone/session"),
   articles: () => request<PhoneArticle[]>("/api/phone/articles"),
-  sendSale: (sale: { label: string | null; items: { articleId: number; quantity: number; note: string | null; notePreset: string | null }[] }) =>
+  sendSale: (sale: PhoneSaleInput) =>
     request<PhoneSaleSent>("/api/phone/sales", { method: "POST", body: JSON.stringify(sale) }),
+  /** Says what to charge; nothing is opened at the till, the sale stays on the phone. */
+  prepareCardPayment: (sale: PhoneSaleInput) =>
+    request<PhonePayPrepared>("/api/phone/pay/prepare", { method: "POST", body: JSON.stringify(sale) }),
+  /** The till asks SumUp whether it was paid, and books the sale (as sent here) if so. */
+  checkCardPayment: (paymentId: string, sale: PhoneSaleInput, txCode: string | null) =>
+    request<PhonePayResult>("/api/phone/pay/check", { method: "POST", body: JSON.stringify({ paymentId, sale, txCode }) }),
 };

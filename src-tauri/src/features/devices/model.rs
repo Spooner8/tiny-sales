@@ -235,6 +235,8 @@ pub struct PhoneSession {
     pub expires_at: u64,
     /// The texts to pick from for an article's extra information (Zusatztexte).
     pub note_presets: Vec<String>,
+    /// The till is set up so that a phone can take a card payment with Tap to Pay.
+    pub tap_to_pay: bool,
 }
 
 /// An article as a phone may add it to a sale.
@@ -281,6 +283,52 @@ pub struct PhoneSale {
 pub struct PhoneSaleSent {
     /// The tab the sale shows up as, at every till.
     pub title: String,
+}
+
+/// What a phone needs to start paying its sale with Tap to Pay.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhonePayPrepared {
+    /// Names the payment; what SumUp finds it by (`foreign-tx-id`).
+    pub payment_id: String,
+    pub title: String,
+    /// What the till charges, in Rappen: decided here, not by the phone.
+    pub total_cents: i64,
+    pub affiliate_key: String,
+    pub app_id: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhonePayCheck {
+    pub payment_id: String,
+    /// The sale as it was when the payment started: booked once SumUp has the payment.
+    pub sale: PhoneSale,
+    /// What the SumUp app reported (`smp-tx-code`), if it came back.
+    #[serde(default)]
+    pub tx_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PhonePayStatus {
+    /// Paid at SumUp and booked as a sale.
+    Paid,
+    /// Paid at SumUp and booked before (by another check of the same phone).
+    Closed,
+    /// SumUp has the payment, but it isn't done yet.
+    Pending,
+    /// SumUp says it failed or was cancelled.
+    Failed,
+    /// SumUp doesn't know a payment (yet).
+    NotFound,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhonePayResult {
+    pub status: PhonePayStatus,
+    pub total_cents: Option<i64>,
 }
 
 // ----- Computers -----

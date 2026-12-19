@@ -22,6 +22,10 @@ pub struct SumUpSoloConfig {
     /// The paired Solo.
     pub reader_id: Option<String>,
     pub reader_name: String,
+    /// For Tap to Pay on a phone (SumUp's app switch): the affiliate key of the SumUp developer account. No secret.
+    pub affiliate_key: String,
+    /// The application identifier the affiliate key was created for (Android).
+    pub app_id: String,
 }
 
 /// What the settings page sees: everything but the keys.
@@ -132,7 +136,14 @@ pub struct StartedCardPayment {
 #[serde(tag = "provider", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ProviderSettings {
     None,
-    SumUpSolo { merchant_code: String, api_key_set: bool, reader_id: Option<String>, reader_name: String },
+    SumUpSolo {
+        merchant_code: String,
+        api_key_set: bool,
+        reader_id: Option<String>,
+        reader_name: String,
+        affiliate_key: String,
+        app_id: String,
+    },
 }
 
 /// What the settings page saves. A key left out keeps the saved one.
@@ -140,7 +151,25 @@ pub enum ProviderSettings {
 #[serde(tag = "provider", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum CardTerminalInput {
     None,
-    SumUpSolo { merchant_code: String, api_key: Option<String> },
+    SumUpSolo {
+        merchant_code: String,
+        api_key: Option<String>,
+        /// Left out: the saved one stays. Empty: removed.
+        #[serde(default)]
+        affiliate_key: Option<String>,
+        #[serde(default)]
+        app_id: Option<String>,
+    },
+}
+
+/// A payment SumUp has on record, found by what the till sent along.
+#[derive(Debug, Clone)]
+pub struct FoundTransaction {
+    pub status: CardPaymentStatus,
+    pub amount_cents: i64,
+    pub currency: String,
+    /// What a refund looks the payment up by.
+    pub client_transaction_id: Option<String>,
 }
 
 /// A terminal connected to the account.

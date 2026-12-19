@@ -10,15 +10,20 @@ use crate::error::AppError;
 use crate::features::article::model::Article;
 use crate::features::article::service::ArticleService;
 use crate::features::company_profile::service::CompanyProfileService;
+use crate::features::card_terminal::model::{CardPaymentStatus, CardTerminalConfig, FoundTransaction, SumUpSoloConfig};
+use crate::features::card_terminal::service::CardTerminalService;
 use crate::features::note_preset::service::NotePresetService;
 use crate::features::open_sale::model::{OpenSale, PreparedOpenSaleItem};
 use crate::features::open_sale::service::OpenSaleService;
+use crate::features::sale::model::{NewSale, NewSaleItem, PaymentMethod};
+use crate::features::sale::repository::SaleRepository;
+use crate::features::sale::service::SaleService;
 use crate::state::AppState;
 
 use super::hub::{hub, EVENT_OPEN_SALE};
 use super::model::{
-    open_sale_snapshot, DeviceEvent, PairedDevice, PhoneArticle, PhoneSale, PhoneSaleSent, PhoneSession,
-    ReceivedOpenSale,
+    open_sale_snapshot, DeviceEvent, PairedDevice, PhoneArticle, PhonePayCheck, PhonePayPrepared, PhonePayResult,
+    PhonePayStatus, PhoneSale, PhoneSaleSent, PhoneSession, ReceivedOpenSale,
 };
 
 const MAX_QUANTITY: i64 = 9999;
@@ -47,6 +52,7 @@ pub async fn session(app: &AppHandle, device: &PairedDevice) -> Result<PhoneSess
         shop_name: if shop_name.trim().is_empty() { "Tiny Sales".into() } else { shop_name },
         expires_at: device.expires_at().unwrap_or_default(),
         note_presets,
+        tap_to_pay: tap_to_pay_access(app).is_ok(),
     })
 }
 
@@ -81,9 +87,9 @@ pub async fn sellable_articles(pool: &SqlitePool) -> Result<Vec<PhoneArticle>, A
         .collect())
 }
 
-/// Checks the sale and opens it as a tab; lines of the same article are added
-/// up (the page sends one per article) and keep the first note.
-pub async fn open_phone_sale(pool: &SqlitePool, input: &PhoneSale) -> Result<OpenSale, AppError> {
+/// The lines of the sale checked: lines of the same article are added up (the
+/// page sends one per article) and keep the first note; only sellable articles.
+async fn validated_items(pool: &SqlitePool, input: &PhoneSale) -> Result<Vec<PreparedOpenSaleItem>, AppError> {
     let mut items: Vec<PreparedOpenSaleItem> = Vec::new();
     for item in &input.items {
         if item.quantity <= 0 || item.quantity > MAX_QUANTITY {
@@ -116,6 +122,12 @@ pub async fn open_phone_sale(pool: &SqlitePool, input: &PhoneSale) -> Result<Ope
             None => return Err(AppError::Validation("Ein Artikel gibt es nicht mehr".into())),
         }
     }
+    Ok(items)
+}
+
+/// Checks the sale and opens it as a tab.
+pub async fn open_phone_sale(pool: &SqlitePool, input: &PhoneSale) -> Result<OpenSale, AppError> {
+    let items = validated_items(pool, input).await?;
     let label = Some(cleaned(input.label.as_deref(), MAX_LABEL_LENGTH)).filter(|label| !label.is_empty());
     OpenSaleService::open_prepared(pool, label, items).await
 }
@@ -141,6 +153,153 @@ pub async fn send_sale(app: &AppHandle, device: &PairedDevice, input: PhoneSale)
     Ok(PhoneSaleSent {
         title: sale.label.clone().unwrap_or_else(|| format!("Verkauf {}", sale.number)),
     })
+}
+
+// ----- Tap to Pay -----
+
+/// One check of a payment at a time: the phone checks when it comes back and when the page is shown again,
+/// and the same payment must not be booked twice.
+static PAY_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Payments booked in this run that SumUp gave no reference for: a payment with a reference is found in the sales.
+static BOOKED_WITHOUT_REF: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+const KEPT_BOOKED: usize = 200;
+
+const NOT_SET_UP: &str = "Tap to Pay ist an der Kasse noch nicht eingerichtet (Einstellungen → System → Kartenterminal: Händlercode, Schlüssel und Affiliate-Key)";
+
+/// The SumUp access of this till, if Tap to Pay is set up.
+fn tap_to_pay_access(app: &AppHandle) -> Result<(CardTerminalConfig, SumUpSoloConfig), AppError> {
+    let config = crate::config::load_config(app)?.card_terminal;
+    match &config {
+        CardTerminalConfig::SumUpSolo(solo)
+            if solo.api_key.is_some() && !solo.merchant_code.is_empty() && !solo.affiliate_key.is_empty() =>
+        {
+            let solo = solo.clone();
+            Ok((config, solo))
+        }
+        _ => Err(AppError::Validation(NOT_SET_UP.into())),
+    }
+}
+
+/// What the lines cost now, in Rappen: the till's prices, not the phone's.
+async fn items_total(pool: &SqlitePool, items: &[PreparedOpenSaleItem]) -> Result<i64, AppError> {
+    let prices: HashMap<i64, i64> =
+        ArticleService::list(pool).await?.into_iter().map(|article| (article.id, article.sale_price_cents)).collect();
+    items.iter().try_fold(0i64, |sum, item| {
+        let price = prices.get(&item.article_id).ok_or_else(|| AppError::Validation("Ein Artikel gibt es nicht mehr".into()))?;
+        Ok(sum + price * item.quantity)
+    })
+}
+
+/// Says what to charge for the sale on the phone and names the payment. Nothing is opened at the till: the
+/// sale stays on the phone until SumUp reports it paid, so it can still be changed or dropped.
+pub async fn prepare_card_payment(app: &AppHandle, device: &PairedDevice, input: PhoneSale) -> Result<PhonePayPrepared, AppError> {
+    let (_, access) = tap_to_pay_access(app)?;
+    let total_cents = {
+        let state = app.state::<AppState>();
+        let pool = state.pool().await?;
+        let items = validated_items(&pool, &input).await?;
+        items_total(&pool, &items).await?
+    };
+    if total_cents <= 0 {
+        return Err(AppError::Validation("Ein Betrag von 0 kann nicht mit der Karte bezahlt werden".into()));
+    }
+    let hub = hub(app);
+    hub.touch(&device.id);
+    hub.persist(app)?;
+    hub.status_changed(app);
+    Ok(PhonePayPrepared {
+        title: Some(cleaned(input.label.as_deref(), MAX_LABEL_LENGTH)).filter(|label| !label.is_empty()).unwrap_or_else(|| "Verkauf vom Handy".into()),
+        payment_id: uuid::Uuid::new_v4().to_string(),
+        total_cents,
+        affiliate_key: access.affiliate_key,
+        app_id: access.app_id,
+    })
+}
+
+/// Asks SumUp whether the payment happened, and books the sale if so (no receipt). What the phone reports only
+/// says when to ask; SumUp's own record decides, and the amount must be what the sale costs.
+pub async fn check_card_payment(app: &AppHandle, input: PhonePayCheck) -> Result<PhonePayResult, AppError> {
+    let (config, _) = tap_to_pay_access(app)?;
+    let terminal = CardTerminalService::open_live(&config)?;
+    let _one_at_a_time = PAY_LOCK.lock().await;
+    let found = terminal.find_transaction(&input.payment_id, input.tx_code.as_deref()).await?;
+    let result = |status, total_cents| Ok(PhonePayResult { status, total_cents });
+    let Some(found) = found else { return result(PhonePayStatus::NotFound, None) };
+    match found.status {
+        CardPaymentStatus::Successful => {}
+        CardPaymentStatus::Pending => return result(PhonePayStatus::Pending, None),
+        CardPaymentStatus::Failed | CardPaymentStatus::Cancelled => return result(PhonePayStatus::Failed, None),
+    }
+
+    let state = app.state::<AppState>();
+    let pool = state.pool().await?;
+    let result = book_paid_sale(&pool, &input.payment_id, &input.sale, &found, CardTerminalService::provider_id(&config)).await?;
+    if result.status == PhonePayStatus::Paid {
+        // Booked: stock and sales are new at every till.
+        hub(app).data_changed_remotely(app);
+    }
+    Ok(result)
+}
+
+/// Books the sale as paid by card, as SumUp reports the payment (no receipt). A payment booked before (by
+/// another check of the same phone) is not booked again.
+async fn book_paid_sale(
+    pool: &SqlitePool,
+    payment_id: &str,
+    sale: &PhoneSale,
+    found: &FoundTransaction,
+    provider: Option<&'static str>,
+) -> Result<PhonePayResult, AppError> {
+    let booked_before = match found.client_transaction_id.as_deref() {
+        Some(reference) => SaleRepository::exists_with_card_payment_ref(pool, reference).await?,
+        None => BOOKED_WITHOUT_REF.lock().map(|booked| booked.iter().any(|id| id == payment_id)).unwrap_or(false),
+    };
+    if booked_before {
+        return Ok(PhonePayResult { status: PhonePayStatus::Closed, total_cents: Some(found.amount_cents) });
+    }
+    let items = validated_items(pool, sale).await?;
+    let total_cents = items_total(pool, &items).await?;
+    if found.currency != "CHF" || found.amount_cents != total_cents {
+        return Err(AppError::Validation(format!(
+            "SumUp hat CHF {:.2} erhalten, der Verkauf kostet aber CHF {:.2}. Bitte an der Kasse prüfen, es wurde nichts gebucht",
+            found.amount_cents as f64 / 100.0,
+            total_cents as f64 / 100.0
+        )));
+    }
+    SaleService::create(
+        pool,
+        NewSale {
+            items: items
+                .iter()
+                .map(|item| NewSaleItem {
+                    article_id: item.article_id,
+                    quantity: item.quantity,
+                    discount: None,
+                    note: Some([item.note_preset.trim(), item.note.trim()].iter().filter(|part| !part.is_empty()).copied().collect::<Vec<_>>().join("\n"))
+                        .filter(|note| !note.is_empty()),
+                })
+                .collect(),
+            payment_method: PaymentMethod::Card,
+            cash_given_cents: None,
+            pickup_number: None,
+            discount: None,
+            label: Some(cleaned(sale.label.as_deref(), MAX_LABEL_LENGTH)).filter(|label| !label.is_empty()),
+            open_sale_id: None,
+            card_payment_ref: found.client_transaction_id.clone(),
+            card_provider: provider.map(String::from),
+        },
+    )
+    .await?;
+    if found.client_transaction_id.is_none() {
+        if let Ok(mut booked) = BOOKED_WITHOUT_REF.lock() {
+            booked.push(payment_id.to_string());
+            if booked.len() > KEPT_BOOKED {
+                booked.remove(0);
+            }
+        }
+    }
+    Ok(PhonePayResult { status: PhonePayStatus::Paid, total_cents: Some(total_cents) })
 }
 
 #[cfg(test)]
@@ -223,6 +382,52 @@ mod tests {
             assert!(open_phone_sale(&pool, &sale(&[(2, 1)])).await.is_err());
             assert!(open_phone_sale(&pool, &sale(&[(99, 1)])).await.is_err());
             assert!(OpenSaleService::list(&pool).await.unwrap().is_empty());
+        });
+    }
+
+    fn paid(amount_cents: i64, reference: Option<&str>) -> FoundTransaction {
+        FoundTransaction {
+            status: CardPaymentStatus::Successful,
+            amount_cents,
+            currency: "CHF".into(),
+            client_transaction_id: reference.map(Into::into),
+        }
+    }
+
+    #[test]
+    fn a_paid_phone_sale_is_booked_once_as_card_and_a_wrong_amount_books_nothing() {
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let pool = pool().await;
+            let cart = sale(&[(1, 2), (1, 1)]);
+            assert_eq!(items_total(&pool, &validated_items(&pool, &cart).await.unwrap()).await.unwrap(), 4500);
+
+            // SumUp took another amount: nothing is booked.
+            let err = book_paid_sale(&pool, "pay-1", &cart, &paid(4000, Some("t-1")), Some("sumUpSolo")).await.unwrap_err().to_string();
+            assert!(err.contains("40.00") && err.contains("45.00"), "{err}");
+            assert!(SaleService::list(&pool, "0000-01-01", "9999-12-31").await.unwrap().is_empty());
+
+            let result = book_paid_sale(&pool, "pay-1", &cart, &paid(4500, Some("t-1")), Some("sumUpSolo")).await.unwrap();
+            assert_eq!((result.status, result.total_cents), (PhonePayStatus::Paid, Some(4500)));
+
+            let booked = SaleService::list(&pool, "0000-01-01", "9999-12-31").await.unwrap();
+            assert_eq!(booked.len(), 1);
+            let sale = SaleService::get(&pool, booked[0].sale_id).await.unwrap();
+            assert_eq!(sale.sale.total_cents, 4500);
+            assert_eq!(sale.sale.payment_method, PaymentMethod::Card);
+            assert_eq!(sale.sale.card_payment_ref.as_deref(), Some("t-1"));
+            assert_eq!(sale.sale.card_provider.as_deref(), Some("sumUpSolo"));
+            assert_eq!(sale.sale.label.as_deref(), Some("Meier"));
+
+            // Asked again (the page checks when it comes back and when it is shown again): never booked twice.
+            let again = book_paid_sale(&pool, "pay-1", &cart, &paid(4500, Some("t-1")), Some("sumUpSolo")).await.unwrap();
+            assert_eq!(again.status, PhonePayStatus::Closed);
+            assert_eq!(SaleService::list(&pool, "0000-01-01", "9999-12-31").await.unwrap().len(), 1);
+
+            // Without a reference from SumUp, the payment's own name stops a second booking.
+            book_paid_sale(&pool, "pay-2", &cart, &paid(4500, None), None).await.unwrap();
+            let twice = book_paid_sale(&pool, "pay-2", &cart, &paid(4500, None), None).await.unwrap();
+            assert_eq!(twice.status, PhonePayStatus::Closed);
+            assert_eq!(SaleService::list(&pool, "0000-01-01", "9999-12-31").await.unwrap().len(), 2);
         });
     }
 }
