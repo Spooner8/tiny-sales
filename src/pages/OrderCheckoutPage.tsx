@@ -52,7 +52,7 @@ export function OrderCheckoutPage() {
   const [reviewDetails, setReviewDetails] = useState<PaymentConfirmDetails | null>(null);
 
   // The customer display of this till: the order being billed, then what was paid.
-  const displayLines = order ? toDiscountableLines(order.items.map(lineFromOrderItem)) : [];
+  const displayLines = order ? toDiscountableLines(order.items.map((item) => lineFromOrderItem(item))) : [];
   const displaySubtotalCents = displayLines.reduce((sum, line) => sum + line.lineTotalCents, 0);
   const displayDiscount = order
     ? parseSaleDiscount(discountDraft ?? saleDiscountDraft(order.discount), displaySubtotalCents).discount
@@ -134,7 +134,7 @@ export function OrderCheckoutPage() {
     );
   }
 
-  const lines = order.items.map(lineFromOrderItem);
+  const lines = order.items.map((item) => lineFromOrderItem(item));
   const draft = discountDraft ?? saleDiscountDraft(order.discount);
 
   function handleConfirm(details: PaymentConfirmDetails) {

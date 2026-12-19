@@ -15,6 +15,7 @@ import { OrderItemsTable } from "../components/organisms/OrderItemsTable";
 import type { OrderLine } from "../components/organisms/OrderItemsTable";
 import { useArticlesQuery } from "../hooks/useArticles";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
+import { useNotePresetsQuery } from "../hooks/useNotePresets";
 import { useOptionGroupsQuery } from "../hooks/useOptionGroups";
 import {
   useCompleteCustomerOrder,
@@ -37,6 +38,7 @@ import {
   saleDiscountDraft,
   withLineDiscount,
 } from "../lib/customerOrders";
+import { combineNote } from "../lib/itemNote";
 import { formatChf } from "../lib/money/change";
 import { EMPTY_SALE_DISCOUNT, formatPercent } from "../lib/money/discount";
 import type { LineDiscountDraft, SaleDiscountDraft } from "../lib/money/discount";
@@ -99,7 +101,7 @@ function snapshot(
     paymentMethod,
     discountDraft,
     note: note.trim(),
-    lines: lines.map((l) => [l.id, l.articleId, l.articleName, l.quantity, l.discountDraft, l.note.trim()]),
+    lines: lines.map((l) => [l.id, l.articleId, l.articleName, l.quantity, l.discountDraft, combineNote(l.notePreset, l.note)]),
   });
 }
 
@@ -111,6 +113,11 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
   const statusMutation = useSetCustomerOrderStatus();
   const createCustomer = useCreateCustomer();
   const { data: optionGroups } = useOptionGroupsQuery();
+  const { data: notePresetData } = useNotePresetsQuery();
+  const notePresets = (notePresetData ?? [])
+    .filter((p) => p.active)
+    .map((p) => p.text)
+    .sort((a, b) => a.localeCompare(b, "de", { sensitivity: "base" }));
 
   const [customerId, setCustomerId] = useState<number | null>(order?.customerId ?? null);
   const [status, setStatus] = useState<OrderStatus>(order?.status ?? "open");
@@ -118,7 +125,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
   const [discountDraft, setDiscountDraft] = useState<SaleDiscountDraft>(
     order ? saleDiscountDraft(order.discount) : EMPTY_SALE_DISCOUNT,
   );
-  const [lines, setLines] = useState<OrderLine[]>(() => order?.items.map(lineFromOrderItem) ?? []);
+  const [lines, setLines] = useState<OrderLine[]>(() => order?.items.map((item) => lineFromOrderItem(item, notePresets)) ?? []);
   const [note, setNote] = useState(order?.note ?? "");
   const [savedSnapshot, setSavedSnapshot] = useState(() =>
     snapshot(customerId, status, paymentMethod, discountDraft, note, lines),
@@ -169,6 +176,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
           l.articleId === article.id &&
           l.articleName === line.articleName &&
           !l.note.trim() &&
+          !l.notePreset &&
           l.discountDraft.kind === "none",
       );
       if (index < 0) return [...prev, line];
@@ -221,7 +229,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
         articleId: l.articleId,
         quantity: l.quantity,
         discount: l.discount,
-        note: l.note.trim() ? l.note.trim() : null,
+        note: combineNote(l.notePreset, l.note) || null,
         optionValueIds: l.optionValueIds,
       })),
     };
@@ -233,7 +241,7 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
     if (!input) return null;
     try {
       const saved = await saveMutation.mutateAsync(input);
-      const savedLines = saved.items.map(lineFromOrderItem);
+      const savedLines = saved.items.map((item) => lineFromOrderItem(item, notePresets));
       const savedDiscount = saleDiscountDraft(saved.discount);
       setLines(savedLines);
       setDiscountDraft(savedDiscount);
@@ -424,7 +432,8 @@ function OrderEditor({ order, customers, articles }: OrderEditorProps) {
             ? undefined
             : (key, draft: LineDiscountDraft) => updateLine(key, (l) => withLineDiscount(l, draft))
         }
-        onChangeNote={completed ? undefined : (key, note) => updateLine(key, (l) => ({ ...l, note }))}
+        onChangeNote={completed ? undefined : (key, change) => updateLine(key, (l) => ({ ...l, ...change }))}
+        notePresets={notePresets}
         onRemove={completed ? undefined : (key) => changeLines((prev) => prev.filter((l) => l.key !== key))}
       />
 
