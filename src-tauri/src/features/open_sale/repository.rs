@@ -27,6 +27,7 @@ struct OpenSaleItemRow {
     discount_kind: String,
     discount_input: String,
     note: String,
+    note_preset: String,
 }
 
 pub struct OpenSaleRepository;
@@ -41,7 +42,7 @@ impl OpenSaleRepository {
         .await?;
 
         let item_rows = sqlx::query_as::<_, OpenSaleItemRow>(
-            "SELECT open_sale_id, article_id, quantity, discount_kind, discount_input, note
+            "SELECT open_sale_id, article_id, quantity, discount_kind, discount_input, note, note_preset
              FROM open_sale_item ORDER BY open_sale_id, position",
         )
         .fetch_all(pool)
@@ -54,6 +55,7 @@ impl OpenSaleRepository {
                 quantity: row.quantity,
                 discount: LineDiscountDraft { kind: row.discount_kind, input: row.discount_input },
                 note: row.note,
+                note_preset: row.note_preset,
             });
         }
 
@@ -130,8 +132,8 @@ impl OpenSaleRepository {
 
         for (position, item) in input.items.iter().enumerate() {
             sqlx::query(
-                "INSERT INTO open_sale_item (open_sale_id, article_id, position, quantity, discount_kind, discount_input, note)
-                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO open_sale_item (open_sale_id, article_id, position, quantity, discount_kind, discount_input, note, note_preset)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             )
             .bind(&input.id)
             .bind(item.article_id)
@@ -140,6 +142,7 @@ impl OpenSaleRepository {
             .bind(&item.discount.kind)
             .bind(&item.discount.input)
             .bind(&item.note)
+            .bind(&item.note_preset)
             .execute(&mut *tx)
             .await?;
         }
@@ -221,6 +224,7 @@ mod tests {
                 quantity,
                 discount: LineDiscountDraft { kind: "none".into(), input: String::new() },
                 note: " Name: Lena ".into(),
+                note_preset: "Schrift:".into(),
             }],
         }
     }
@@ -246,6 +250,7 @@ mod tests {
 
             let note = sales[0].items[0].note.clone();
             assert_eq!(note, " Name: Lena ", "kept as typed");
+            assert_eq!(sales[0].items[0].note_preset, "Schrift:");
 
             let sold = SaleService::create(
                 &pool,

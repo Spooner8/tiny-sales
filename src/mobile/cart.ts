@@ -8,6 +8,8 @@ export interface CartItem {
   quantity: number;
   /** Extra information for this article, printed on all documents; empty for none. */
   note: string;
+  /** The text picked from the presets; empty for none. */
+  notePreset: string;
 }
 
 export interface Cart {
@@ -30,7 +32,11 @@ export function loadCart(): Cart {
               Number.isInteger(item.articleId) && Number.isInteger(item.quantity) && item.quantity > 0,
           )
           // Stored before notes existed: none.
-          .map((item: CartItem) => ({ ...item, note: typeof item.note === "string" ? item.note : "" })),
+          .map((item: CartItem) => ({
+            ...item,
+            note: typeof item.note === "string" ? item.note : "",
+            notePreset: typeof item.notePreset === "string" ? item.notePreset : "",
+          })),
       };
     }
   } catch {
@@ -52,7 +58,7 @@ export function addToCart(cart: Cart, articleId: number): Cart {
       items: cart.items.map((item) => (item.articleId === articleId ? { ...item, quantity: item.quantity + 1 } : item)),
     };
   }
-  return { ...cart, items: [{ articleId, quantity: 1, note: "" }, ...cart.items] };
+  return { ...cart, items: [{ articleId, quantity: 1, note: "", notePreset: "" }, ...cart.items] };
 }
 
 export function setQuantity(cart: Cart, articleId: number, quantity: number): Cart {
@@ -62,6 +68,13 @@ export function setQuantity(cart: Cart, articleId: number, quantity: number): Ca
       quantity <= 0
         ? cart.items.filter((item) => item.articleId !== articleId)
         : cart.items.map((item) => (item.articleId === articleId ? { ...item, quantity } : item)),
+  };
+}
+
+export function setNotePreset(cart: Cart, articleId: number, notePreset: string): Cart {
+  return {
+    ...cart,
+    items: cart.items.map((item) => (item.articleId === articleId ? { ...item, notePreset } : item)),
   };
 }
 

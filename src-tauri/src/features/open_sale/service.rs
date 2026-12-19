@@ -88,11 +88,12 @@ impl OpenSaleService {
                 pickup_number: String::new(),
                 items: items
                     .into_iter()
-                    .map(|PreparedOpenSaleItem { article_id, quantity, note }| OpenSaleItem {
+                    .map(|PreparedOpenSaleItem { article_id, quantity, note, note_preset }| OpenSaleItem {
                         article_id,
                         quantity,
                         discount: none(),
                         note,
+                        note_preset,
                     })
                     .collect(),
             },

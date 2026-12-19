@@ -4,10 +4,11 @@ import {
   getFacetedRowModel,
   getFacetedUniqueValues,
   getFilteredRowModel,
+  getSortedRowModel,
   useReactTable,
 } from "@tanstack/react-table";
-import type { ColumnDef, ColumnFiltersState, FilterFn } from "@tanstack/react-table";
-import { Search } from "lucide-react";
+import type { ColumnDef, ColumnFiltersState, FilterFn, SortingFn, SortingState } from "@tanstack/react-table";
+import { ArrowDown, ArrowUp, ChevronsUpDown, Search } from "lucide-react";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
@@ -40,6 +41,21 @@ const textSearch: FilterFn<unknown> = (row, columnId, query: string) =>
   matchesText(String(row.getValue(columnId) ?? ""), query);
 
 /**
+ * Sorts by the column's `meta.sortValue` if it has one, otherwise by its text:
+ * numbers by value, words as in German ("ä" with "a", "10" after "9").
+ */
+const sortRows: SortingFn<unknown> = (a, b, columnId) => {
+  const sortValue = a.getAllCells().find((cell) => cell.column.id === columnId)?.column.columnDef.meta?.sortValue;
+  const left = sortValue ? sortValue(a.original) : a.getValue<unknown>(columnId);
+  const right = sortValue ? sortValue(b.original) : b.getValue<unknown>(columnId);
+  if (typeof left === "number" && typeof right === "number") return left - right;
+  // Empty values (shown as "–") always come last when ascending.
+  const text = (value: unknown) => String(value ?? "");
+  if (text(left) === "" || text(right) === "") return text(left) === "" ? (text(right) === "" ? 0 : 1) : -1;
+  return text(left).localeCompare(text(right), "de-CH", { numeric: true, sensitivity: "base" });
+};
+
+/**
  * Table with a free-text search over the columns marked `meta.searchable`
  * and a funnel filter in the header of columns marked `meta.filterable`.
  * TanStack combines all column filters and the search with AND; within one
@@ -54,18 +70,23 @@ export function FilterableTable<TData>({
 }: FilterableTableProps<TData>) {
   const [globalFilter, setGlobalFilter] = useState("");
   const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>([]);
+  const [sorting, setSorting] = useState<SortingState>([]);
 
   const table = useReactTable({
     data,
     columns,
-    defaultColumn: { filterFn: anyOfSelected as FilterFn<TData> },
-    state: { globalFilter, columnFilters },
+    defaultColumn: { filterFn: anyOfSelected as FilterFn<TData>, sortingFn: sortRows as SortingFn<TData> },
+    state: { globalFilter, columnFilters, sorting },
+    onSortingChange: setSorting,
+    // Clicking again reverses, a third click restores the original order.
+    sortDescFirst: false,
     onGlobalFilterChange: setGlobalFilter,
     onColumnFiltersChange: setColumnFilters,
     globalFilterFn: searchFn ?? (textSearch as FilterFn<TData>),
     getColumnCanGlobalFilter: (column) => column.columnDef.meta?.searchable === true,
     getCoreRowModel: getCoreRowModel(),
     getFilteredRowModel: getFilteredRowModel(),
+    getSortedRowModel: getSortedRowModel(),
     getFacetedRowModel: getFacetedRowModel(),
     getFacetedUniqueValues: getFacetedUniqueValues(),
   });
@@ -113,14 +134,30 @@ export function FilterableTable<TData>({
                   const label = typeof header.column.columnDef.header === "string" ? header.column.columnDef.header : header.id;
                   return (
                     <th key={header.id} className={header.column.columnDef.meta?.className}>
-                      {header.column.columnDef.meta?.filterable ? (
-                        <span className="data-table-header">
-                          {title}
+                      <span className="data-table-header">
+                        {header.column.getCanSort() ? (
+                          <button
+                            type="button"
+                            className="data-table-sort"
+                            onClick={header.column.getToggleSortingHandler()}
+                            aria-label={`Nach ${label} sortieren`}
+                          >
+                            {title}
+                            {header.column.getIsSorted() === "asc" ? (
+                              <ArrowUp size={13} />
+                            ) : header.column.getIsSorted() === "desc" ? (
+                              <ArrowDown size={13} />
+                            ) : (
+                              <ChevronsUpDown size={13} className="data-table-sort-idle" />
+                            )}
+                          </button>
+                        ) : (
+                          title
+                        )}
+                        {header.column.columnDef.meta?.filterable && (
                           <ColumnFilterPopover column={header.column} label={label} />
-                        </span>
-                      ) : (
-                        title
-                      )}
+                        )}
+                      </span>
                     </th>
                   );
                 })}

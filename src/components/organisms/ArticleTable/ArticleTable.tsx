@@ -32,7 +32,8 @@ const columnHelper = createColumnHelper<Article>();
 const STATUS_ACTIVE = "Aktiv";
 const STATUS_INACTIVE = "Inaktiv";
 const STATUS_DISCONTINUED = "Auslaufend";
-const STATUS_FINISHING = "Veredelung";
+const TYPE_FINISHING = "Veredelung";
+const TYPE_ARTICLE = "Artikel";
 
 export function ArticleTable({
   articles,
@@ -57,6 +58,29 @@ export function ArticleTable({
   const isManagedVariant = (article: Article) => article.options.length > 0 && groupsWithBase.has(article.variantGroupId);
 
   const columns = [
+    columnHelper.accessor((a) => (a.favoritePosition === null ? "" : "Favorit"), {
+      id: "favorite",
+      // No title: the star says it.
+      header: "",
+      enableSorting: false,
+      cell: ({ row }) => {
+        const favorite = row.original.favoritePosition !== null;
+        return (
+          <Button
+            variant="ghost"
+            size="sm"
+            title={favorite ? "Aus den Favoriten nehmen" : "Als Favorit in der Kasse"}
+            aria-label={favorite ? "Aus den Favoriten nehmen" : "Als Favorit in der Kasse"}
+            aria-pressed={favorite}
+            // A base article is only ordered, never sold at the checkout.
+            disabled={!favorite && !canBeFavorite(row.original)}
+            onClick={() => onToggleFavorite(row.original)}
+          >
+            <Star size={16} className={favorite ? "favorite-star-on" : undefined} />
+          </Button>
+        );
+      },
+    }),
     columnHelper.accessor("code", {
       header: "Art-Nr.",
       meta: { searchable: true, filterable: true },
@@ -83,23 +107,16 @@ export function ArticleTable({
       id: "productGroup",
       header: "Warengruppe",
       cell: ({ getValue }) => getValue() || "–",
-      meta: { searchable: true, filterable: true },
+      // Only filtered by: the search would find every article of a group by its name.
+      meta: { filterable: true },
     }),
     columnHelper.accessor(subgroupName, {
       id: "productSubgroup",
       header: "Warenuntergruppe",
       cell: ({ getValue }) => getValue() || "–",
-      meta: { searchable: true, filterable: true },
+      meta: { filterable: true },
     }),
-    columnHelper.accessor((a) => a.components.map((c) => c.name).join(", "), {
-      id: "components",
-      header: "Veredelungen",
-      cell: ({ getValue }) => getValue() || "–",
-      // Filter by each finishing on its own, not by the joined text.
-      getUniqueValues: (a) => a.components.map((c) => c.name),
-      meta: { searchable: true, filterable: true },
-    }),
-    columnHelper.display({
+    columnHelper.accessor("salePriceCents", {
       id: "price",
       header: "Preis (CHF)",
       cell: ({ row }) => (
@@ -118,26 +135,12 @@ export function ArticleTable({
       // Held by open sales at the checkout, not booked yet.
       cell: ({ getValue }) => getValue() || "–",
     }),
-    columnHelper.accessor((a) => (a.favoritePosition === null ? "" : "Favorit"), {
-      id: "favorite",
-      header: "Favorit",
-      cell: ({ row }) => {
-        const favorite = row.original.favoritePosition !== null;
-        return (
-          <Button
-            variant="ghost"
-            size="sm"
-            title={favorite ? "Aus den Favoriten nehmen" : "Als Favorit in der Kasse"}
-            aria-label={favorite ? "Aus den Favoriten nehmen" : "Als Favorit in der Kasse"}
-            aria-pressed={favorite}
-            // A base article is only ordered, never sold at the checkout.
-            disabled={!favorite && !canBeFavorite(row.original)}
-            onClick={() => onToggleFavorite(row.original)}
-          >
-            <Star size={16} className={favorite ? "favorite-star-on" : undefined} />
-          </Button>
-        );
-      },
+    // What the article is, not what state it is in: only a finishing can be attached to other articles.
+    columnHelper.accessor((a) => (a.isFinishing ? TYPE_FINISHING : TYPE_ARTICLE), {
+      id: "type",
+      header: "Typ",
+      cell: ({ row, getValue }) => <Badge tone={row.original.isFinishing ? "primary" : "neutral"}>{getValue()}</Badge>,
+      meta: { filterable: true },
     }),
     columnHelper.accessor((a) => (a.active ? STATUS_ACTIVE : STATUS_INACTIVE), {
       id: "status",
@@ -148,16 +151,11 @@ export function ArticleTable({
             {row.original.active ? STATUS_ACTIVE : STATUS_INACTIVE}
           </Badge>
           {row.original.discontinued && <Badge tone="warning">{STATUS_DISCONTINUED}</Badge>}
-          {row.original.isFinishing && <Badge tone="primary">{STATUS_FINISHING}</Badge>}
         </div>
       ),
-      // "Auslaufend" and "Veredelung" are flags next to active/inactive, not
-      // further states, so an article shows up under each of its values.
-      getUniqueValues: (a) => [
-        a.active ? STATUS_ACTIVE : STATUS_INACTIVE,
-        ...(a.discontinued ? [STATUS_DISCONTINUED] : []),
-        ...(a.isFinishing ? [STATUS_FINISHING] : []),
-      ],
+      // "Auslaufend" is a flag next to active/inactive, not a further state,
+      // so an article shows up under each of its values.
+      getUniqueValues: (a) => [a.active ? STATUS_ACTIVE : STATUS_INACTIVE, ...(a.discontinued ? [STATUS_DISCONTINUED] : [])],
       meta: { filterable: true },
     }),
     columnHelper.display({
@@ -190,7 +188,7 @@ export function ArticleTable({
     <FilterableTable
       data={articles}
       columns={columns}
-      searchPlaceholder="Artikel suchen (Name, Art-Nr., Interne Nr., Warengruppe...; * als Platzhalter)"
+      searchPlaceholder="Artikel suchen (Name, Art-Nr., Interne Nr.; * als Platzhalter)"
       toolbar={toolbar}
     />
   );

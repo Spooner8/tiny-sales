@@ -13,6 +13,7 @@ import { InvoicesPage } from "./pages/InvoicesPage";
 import { LabelsPage } from "./pages/LabelsPage";
 import { LabelTemplatesPage } from "./pages/LabelTemplatesPage";
 import { MainTillErrorPage } from "./pages/MainTillErrorPage";
+import { NotePresetsPage } from "./pages/NotePresetsPage";
 import { OrderCheckoutPage } from "./pages/OrderCheckoutPage";
 import { OrderConfirmationPage } from "./pages/OrderConfirmationPage";
 import { OrderDeliveryNotePage } from "./pages/OrderDeliveryNotePage";
@@ -135,6 +136,12 @@ const articleRoute = createRoute({
   component: ArticlePage,
 });
 
+const notePresetsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/note-presets",
+  component: NotePresetsPage,
+});
+
 const productGroupsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/product-groups",
@@ -195,6 +202,7 @@ const routeTree = rootRoute.addChildren([
   invoiceReminderRoute,
   customersRoute,
   articleRoute,
+  notePresetsRoute,
   productGroupsRoute,
   productSubgroupsRoute,
   optionGroupsRoute,

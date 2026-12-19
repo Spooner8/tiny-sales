@@ -245,6 +245,13 @@ body {
 .m-note {
   flex: 1 0 100%;
   min-width: 0;
+  width: 100%;
+}
+
+textarea.m-note {
+  resize: none;
+  overflow: hidden;
+  line-height: 1.35;
 }
 
 .m-note-button {

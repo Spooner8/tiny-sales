@@ -21,6 +21,7 @@ import { DocumentView } from "../components/templates/DocumentView";
 import { ProductionSheetDocument } from "../components/templates/ProductionSheetDocument";
 import { Receipt } from "../components/templates/Receipt";
 import { useArticlesQuery, useSetArticleFavorites } from "../hooks/useArticles";
+import { useNotePresetsQuery } from "../hooks/useNotePresets";
 import { useBarcodeScanner } from "../hooks/useBarcodeScanner";
 import { useCompanyProfileQuery } from "../hooks/useCompanyProfile";
 import { useCustomerOrdersQuery } from "../hooks/useCustomerOrders";
@@ -38,6 +39,7 @@ import { useCreateSale } from "../hooks/useSale";
 import { findArticleByCode } from "../lib/articleCode";
 import { isBaseArticle } from "../lib/articleVariant";
 import { favoriteArticles } from "../lib/favorites";
+import { combineNote } from "../lib/itemNote";
 import { formatChf } from "../lib/money/change";
 import { confirmAction } from "../lib/confirm";
 import {
@@ -57,7 +59,7 @@ import { IDLE_DISPLAY } from "../types/customerDisplay";
 import type { Article } from "../types/article";
 import { customerLabel } from "../types/customer";
 import { formatOrderNumber, ORDER_STATUS_LABELS } from "../types/customerOrder";
-import type { OpenSale } from "../types/openSale";
+import type { OpenSale, OpenSaleItem } from "../types/openSale";
 import { paidAtCheckout } from "../types/sale";
 import type { PaymentMethod, SaleWithItems } from "../types/sale";
 
@@ -83,6 +85,7 @@ export function CheckoutPage() {
   const [activeId, setActiveId] = useActiveOpenSaleId();
   const createSale = useCreateSale();
   const setFavorites = useSetArticleFavorites();
+  const { data: notePresets } = useNotePresetsQuery();
   const { data: company } = useCompanyProfileQuery();
   const { data: paperSize } = useReceiptPaperSizeQuery();
   const receiptPrinter = useSaleReceiptPrinter();
@@ -150,6 +153,7 @@ export function CheckoutPage() {
           unitPriceCents: lineUnitPriceCents(article.salePriceCents, discount),
           reservedElsewhere: reserved.get(article.id) ?? 0,
           note: item.note,
+          notePreset: item.notePreset,
         };
       })
       .filter((line): line is CartLine => line !== null);
@@ -184,6 +188,7 @@ export function CheckoutPage() {
               quantity: line.quantity,
               unitPriceCents: line.unitPriceCents,
               listPriceCents: line.article.totalPriceCents,
+              detail: combineNote(line.notePreset, line.note),
             })),
             activeDiscount,
             saleDiscountCents(activeDiscountableLines, activeDiscount),
@@ -206,7 +211,7 @@ export function CheckoutPage() {
         ...sale,
         items: exists
           ? sale.items.map((item) => (item.articleId === articleId ? { ...item, quantity } : item))
-          : [...sale.items, { articleId, quantity, discount: EMPTY_LINE_DISCOUNT, note: "" }],
+          : [...sale.items, { articleId, quantity, discount: EMPTY_LINE_DISCOUNT, note: "", notePreset: "" }],
       };
     });
   }
@@ -257,10 +262,10 @@ export function CheckoutPage() {
     }));
   }
 
-  function changeNote(articleId: number, note: string) {
+  function changeNote(articleId: number, change: Partial<Pick<OpenSaleItem, "note" | "notePreset">>) {
     changeActiveSale((sale) => ({
       ...sale,
-      items: sale.items.map((item) => (item.articleId === articleId ? { ...item, note } : item)),
+      items: sale.items.map((item) => (item.articleId === articleId ? { ...item, ...change } : item)),
     }));
   }
 
@@ -323,7 +328,7 @@ export function CheckoutPage() {
           articleId: line.article.id,
           quantity: line.quantity,
           discount: line.discount,
-          note: line.note,
+          note: combineNote(line.notePreset, line.note) || null,
         })),
         paymentMethod: details.paymentMethod,
         cashGivenCents: details.cashGivenCents,
@@ -401,7 +406,7 @@ export function CheckoutPage() {
         name: line.article.name,
         code: line.article.code,
         internalNumber: line.article.internalNumber,
-        note: line.note.trim() || null,
+        note: combineNote(line.notePreset, line.note) || null,
         quantity: line.quantity,
       })),
     });
@@ -498,9 +503,6 @@ export function CheckoutPage() {
           action={
             <div className="page-header-actions">
               {drawerButton}
-              <Button type="button" variant="secondary" onClick={openProductionSheet} disabled={lines.length === 0}>
-                Produktionsschein
-              </Button>
               <Button type="button" variant="secondary" onClick={() => setConnectingPhone(true)}>
                 Handy verbinden
               </Button>
@@ -568,6 +570,10 @@ export function CheckoutPage() {
                 onChangeQuantity={(articleId, quantity) => void changeQuantity(articleId, quantity)}
                 onChangeDiscount={changeDiscount}
                 onChangeNote={changeNote}
+                notePresets={(notePresets ?? [])
+                  .filter((p) => p.active)
+                  .map((p) => p.text)
+                  .sort((a, b) => a.localeCompare(b, "de", { sensitivity: "base" }))}
                 onRemove={removeArticle}
               />
               {lines.length > 0 && (
@@ -600,6 +606,8 @@ export function CheckoutPage() {
                   if (details) receiptPrinter.onPaymentReview(details.paymentMethod);
                 }}
                 onBack={() => setPaying(null)}
+                paymentMethodLocked
+                onProductionSheet={openProductionSheet}
                 onCancel={() => void cancelSale()}
               />
             )}

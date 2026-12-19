@@ -22,6 +22,8 @@ export interface CompanyProfile {
   logo: string | null;
   /** Optional square mark for the collapsed menu as a data URL. */
   logoMark: string | null;
+  /** Image for the customer display as a data URL; without one the logo is shown. */
+  displayLogo: string | null;
   /** Account for the QR payment part of invoices (IBAN or QR-IBAN). */
   iban: string;
   /** Payment term of invoices in days. */

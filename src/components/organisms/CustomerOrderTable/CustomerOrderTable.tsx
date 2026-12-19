@@ -46,7 +46,7 @@ export function CustomerOrderTable({ orders, onOpen, onChangeStatus, toolbar }: 
     columnHelper.accessor((o) => formatDate(o.createdAt), {
       id: "createdAt",
       header: "Erfasst",
-      meta: { searchable: true },
+      meta: { searchable: true, sortValue: (o) => o.createdAt },
     }),
     columnHelper.accessor((o) => customerLabel(o.customerName, o.customerCompany), {
       id: "customer",
@@ -80,7 +80,7 @@ export function CustomerOrderTable({ orders, onOpen, onChangeStatus, toolbar }: 
     columnHelper.accessor((o) => formatChf(o.totalCents), {
       id: "total",
       header: "Total (CHF)",
-      meta: { searchable: true },
+      meta: { searchable: true, sortValue: (o) => o.totalCents },
     }),
     columnHelper.accessor(billingLabel, {
       id: "billing",

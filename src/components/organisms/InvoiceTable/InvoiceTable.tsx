@@ -57,7 +57,7 @@ export function InvoiceTable({ invoices, onOpen, onRemind, onMarkPaid, busy, too
     columnHelper.accessor((i) => formatDate(i.createdAt), {
       id: "createdAt",
       header: "Datum",
-      meta: { searchable: true },
+      meta: { searchable: true, sortValue: (i) => i.createdAt },
     }),
     columnHelper.accessor((i) => customerLabel(i.customerName, i.customerCompany), {
       id: "customer",
@@ -73,11 +73,12 @@ export function InvoiceTable({ invoices, onOpen, onRemind, onMarkPaid, busy, too
     columnHelper.accessor((i) => formatChf(i.outstandingCents), {
       id: "outstanding",
       header: "Betrag (CHF)",
-      meta: { searchable: true },
+      meta: { searchable: true, sortValue: (i) => i.outstandingCents },
     }),
     columnHelper.accessor((i) => formatDate(i.dueDate), {
       id: "dueDate",
       header: "Zahlbar bis",
+      meta: { sortValue: (i) => i.dueDate },
     }),
     columnHelper.accessor((i) => INVOICE_STATUS_LABELS[i.status], {
       id: "status",

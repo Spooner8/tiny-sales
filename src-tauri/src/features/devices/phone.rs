@@ -10,6 +10,7 @@ use crate::error::AppError;
 use crate::features::article::model::Article;
 use crate::features::article::service::ArticleService;
 use crate::features::company_profile::service::CompanyProfileService;
+use crate::features::note_preset::service::NotePresetService;
 use crate::features::open_sale::model::{OpenSale, PreparedOpenSaleItem};
 use crate::features::open_sale::service::OpenSaleService;
 use crate::state::AppState;
@@ -23,6 +24,8 @@ use super::model::{
 const MAX_QUANTITY: i64 = 9999;
 const MAX_LABEL_LENGTH: usize = 60;
 const MAX_NOTE_LENGTH: usize = 200;
+/// As the longest text a preset can have.
+const MAX_PRESET_LENGTH: usize = 100;
 
 /// Trimmed and cut to the length the phone page allows.
 fn cleaned(text: Option<&str>, max_length: usize) -> String {
@@ -31,11 +34,19 @@ fn cleaned(text: Option<&str>, max_length: usize) -> String {
 
 pub async fn session(app: &AppHandle, device: &PairedDevice) -> Result<PhoneSession, AppError> {
     let state = app.state::<AppState>();
-    let shop_name = CompanyProfileService::get(&*state.pool().await?).await?.name;
+    let pool = state.pool().await?;
+    let shop_name = CompanyProfileService::get(&*pool).await?.name;
+    let note_presets = NotePresetService::list(&pool)
+        .await?
+        .into_iter()
+        .filter(|preset| preset.active)
+        .map(|preset| preset.text)
+        .collect();
     Ok(PhoneSession {
         device_name: device.name.clone(),
         shop_name: if shop_name.trim().is_empty() { "Tiny Sales".into() } else { shop_name },
         expires_at: device.expires_at().unwrap_or_default(),
+        note_presets,
     })
 }
 
@@ -79,14 +90,16 @@ pub async fn open_phone_sale(pool: &SqlitePool, input: &PhoneSale) -> Result<Ope
             return Err(AppError::Validation(format!("Menge muss zwischen 1 und {MAX_QUANTITY} liegen")));
         }
         let note = cleaned(item.note.as_deref(), MAX_NOTE_LENGTH);
+        let note_preset = cleaned(item.note_preset.as_deref(), MAX_PRESET_LENGTH);
         match items.iter_mut().find(|known| known.article_id == item.article_id) {
             Some(known) => {
                 known.quantity = (known.quantity + item.quantity).min(MAX_QUANTITY);
-                if known.note.is_empty() {
+                if known.note.is_empty() && known.note_preset.is_empty() {
                     known.note = note;
+                    known.note_preset = note_preset;
                 }
             }
-            None => items.push(PreparedOpenSaleItem { article_id: item.article_id, quantity: item.quantity, note }),
+            None => items.push(PreparedOpenSaleItem { article_id: item.article_id, quantity: item.quantity, note, note_preset }),
         }
     }
     if items.is_empty() {
@@ -158,7 +171,7 @@ mod tests {
             label: Some("  Meier ".into()),
             items: items
                 .iter()
-                .map(|&(article_id, quantity)| PhoneSaleItem { article_id, quantity, note: None })
+                .map(|&(article_id, quantity)| PhoneSaleItem { article_id, quantity, note: None, note_preset: None })
                 .collect(),
         }
     }
@@ -188,10 +201,11 @@ mod tests {
             let pool = pool().await;
             // As the page sends it.
             let input: PhoneSale = serde_json::from_str(
-                r#"{"label":null,"items":[{"articleId":1,"quantity":1,"note":"  Name: Lena "}]}"#,
+                r#"{"label":null,"items":[{"articleId":1,"quantity":1,"note":"  Lena ","notePreset":" Name: "}]}"#,
             )
             .unwrap();
-            assert_eq!(open_phone_sale(&pool, &input).await.unwrap().items[0].note, "Name: Lena");
+            let item = open_phone_sale(&pool, &input).await.unwrap().items.remove(0);
+            assert_eq!((item.note_preset.as_str(), item.note.as_str()), ("Name:", "Lena"));
 
             // A page loaded before the update doesn't know notes.
             let input: PhoneSale =

@@ -47,7 +47,7 @@ export function SalesTable({ entries, selectedId, onSelect, toolbar }: SalesTabl
       header: "Datum",
       // Filter by day; the time would make every sale its own value.
       getUniqueValues: (sale) => [formatDate(sale.timestamp)],
-      meta: { searchable: true, filterable: true },
+      meta: { searchable: true, filterable: true, sortValue: (sale) => sale.timestamp },
     }),
     columnHelper.accessor(receiptNumber, {
       id: "receiptNumber",
@@ -71,7 +71,7 @@ export function SalesTable({ entries, selectedId, onSelect, toolbar }: SalesTabl
       cell: ({ row, getValue }) => (
         <span className={row.original.returnId !== null ? "sales-table-refund" : undefined}>{getValue()}</span>
       ),
-      meta: { searchable: true, filterable: true },
+      meta: { searchable: true, filterable: true, sortValue: (sale) => sale.totalCents },
     }),
     columnHelper.accessor((sale) => sale.pickupNumber ?? "", {
       id: "pickupNumber",
