@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+# The check reads no code and needs no token rights.
+permissions: {}
+
 jobs:
   source-branch:
     runs-on: ubuntu-latest

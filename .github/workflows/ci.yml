@@ -9,6 +9,10 @@ on:
   push:
     branches: [develop, "feature/**", "hotfix/**"]
 
+# The job only reads the code.
+permissions:
+  contents: read
+
 # A new push to the same branch replaces a run that is still going.
 concurrency:
   group: ci-${{ github.ref }}
