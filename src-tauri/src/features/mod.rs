@@ -11,6 +11,7 @@ pub mod option_group;
 pub mod note_preset;
 pub mod product_group;
 pub mod product_subgroup;
+pub mod card_terminal;
 pub mod receipt_printer;
 pub mod sale;
 pub mod sale_return;

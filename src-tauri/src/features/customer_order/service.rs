@@ -228,13 +228,16 @@ impl CustomerOrderService {
         }
         // The rate in force when the order is completed, i.e. delivered.
         let vat_rate_percent = CompanyProfileRepository::get(pool).await?.vat_rate_percent;
-        let prepared = SaleService::prepare(
+        let mut prepared = SaleService::prepare(
             priced_items,
             input.discount,
             input.payment_method,
             input.cash_given_cents,
             vat_rate_percent,
         )?;
+        let clean = |text: &Option<String>| text.as_deref().map(str::trim).filter(|t| !t.is_empty()).map(str::to_string);
+        prepared.card_payment_ref = clean(&input.card_payment_ref);
+        prepared.card_provider = clean(&input.card_provider);
 
         // Sale, completion and invoice in one transaction: an order is never
         // booked twice, nor without its invoice.
@@ -410,7 +413,7 @@ mod tests {
     }
 
     fn complete(order_id: i64, payment_method: PaymentMethod) -> CompleteCustomerOrder {
-        CompleteCustomerOrder { order_id, payment_method, cash_given_cents: None, discount: None }
+        CompleteCustomerOrder { order_id, payment_method, cash_given_cents: None, discount: None, card_payment_ref: None, card_provider: None }
     }
 
     async fn sale_count(pool: &SqlitePool) -> i64 {

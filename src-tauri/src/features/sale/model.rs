@@ -81,6 +81,10 @@ pub struct Sale {
     pub vat_cents: Option<i64>,
     /// What the sale was called at the checkout, e.g. "Frau Muster".
     pub label: Option<String>,
+    /// The card terminal's reference of the payment, to refund it there.
+    pub card_payment_ref: Option<String>,
+    /// The card terminal provider that took the payment (where it is refunded).
+    pub card_provider: Option<String>,
     /// Set for sales that completed a customer order.
     pub customer_order_id: Option<i64>,
     pub customer_id: Option<i64>,
@@ -198,6 +202,11 @@ pub struct NewSale {
     pub label: Option<String>,
     /// The open sale this sale was rung up in; it is deleted on completion.
     pub open_sale_id: Option<String>,
+    /// What the card terminal reports for the payment (see features/card_terminal).
+    #[serde(default)]
+    pub card_payment_ref: Option<String>,
+    #[serde(default)]
+    pub card_provider: Option<String>,
 }
 
 /// Discount on the whole sale as entered at checkout, e.g.
@@ -230,6 +239,8 @@ pub struct PreparedSale {
     pub pickup_number: Option<String>,
     pub label: Option<String>,
     pub open_sale_id: Option<String>,
+    pub card_payment_ref: Option<String>,
+    pub card_provider: Option<String>,
     pub items: Vec<PreparedSaleItem>,
 }
 

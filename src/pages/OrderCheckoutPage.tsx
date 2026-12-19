@@ -23,6 +23,7 @@ import type { ProductionSheet } from "../lib/productionSheet";
 import { IDLE_DISPLAY } from "../types/customerDisplay";
 import { customerLabel } from "../types/customer";
 import { formatOrderNumber } from "../types/customerOrder";
+import { cardTerminalApi } from "../lib/api/cardTerminal";
 import { CHECKOUT_PAYMENT_METHODS, formatReceiptNumber, paidAtCheckout } from "../types/sale";
 import type { SaleWithItems } from "../types/sale";
 
@@ -144,9 +145,16 @@ export function OrderCheckoutPage() {
         paymentMethod: details.paymentMethod,
         cashGivenCents: details.cashGivenCents,
         discount: details.discount,
+        cardPaymentRef: details.cardPaymentRef ?? null,
+        cardProvider: details.cardProvider ?? null,
       },
       {
-        onSuccess: (result) => setCompletedSale(result.sale),
+        onSuccess: (result) => {
+          if (details.cardChargedCents !== undefined) {
+            void cardTerminalApi.clearPayment(`order-${order.id}`).catch(() => {});
+          }
+          setCompletedSale(result.sale);
+        },
       },
     );
   }
@@ -177,6 +185,8 @@ export function OrderCheckoutPage() {
           onDiscountDraftChange={setDiscountDraft}
           paymentMethods={CHECKOUT_PAYMENT_METHODS}
           initialPaymentMethod={paidAtCheckout(order.paymentMethod) ? order.paymentMethod : "Cash"}
+          paymentReference={`order-${order.id}`}
+          paymentName={`Auftrag ${formatOrderNumber(order.id)}`}
           confirmLabel="Auftrag abrechnen"
           submitting={completeOrder.isPending}
           errorMessage={completeOrder.error?.message}
