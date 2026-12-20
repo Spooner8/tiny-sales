@@ -2,6 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import type { ReactNode } from "react";
 
+import { HelpProvider } from "../../organisms/HelpDialog";
 import { AppNav } from "../../molecules/AppNav";
 import { ReceivedSaleToast } from "../../molecules/ReceivedSaleToast";
 import { RemoteBanner } from "../../molecules/RemoteBanner";
@@ -36,36 +37,38 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="app-frame">
-      {update && !updateDismissed && (
-        <UpdateBanner
-          version={update.version}
-          installing={installUpdate.isPending}
-          installLabel={installLabel(installUpdate.isPending, installUpdate.progress)}
-          errorMessage={installUpdate.error?.message}
-          onInstall={handleInstallUpdate}
-          onDismiss={() => setUpdateDismissed(true)}
+    <HelpProvider>
+      <div className="app-frame">
+        {update && !updateDismissed && (
+          <UpdateBanner
+            version={update.version}
+            installing={installUpdate.isPending}
+            installLabel={installLabel(installUpdate.isPending, installUpdate.progress)}
+            errorMessage={installUpdate.error?.message}
+            onInstall={handleInstallUpdate}
+            onDismiss={() => setUpdateDismissed(true)}
+          />
+        )}
+        {remote.connected && <RemoteBanner status={remote} />}
+        {testMode && (
+          <TestModeBanner
+            switching={setTestMode.isPending}
+            // Switched at the main till only.
+            onExit={remote.connected ? undefined : () => setTestMode.mutate(false)}
+          />
+        )}
+        <div className="app-shell">
+          <AppNav />
+          <main className="app-content">{children}</main>
+        </div>
+        <ReceivedSaleToast
+          notices={receivedSales}
+          infos={infos}
+          onOpen={openReceivedSale}
+          onDismiss={dismissReceivedSaleNotice}
+          onDismissInfo={dismissInfoNotice}
         />
-      )}
-      {remote.connected && <RemoteBanner status={remote} />}
-      {testMode && (
-        <TestModeBanner
-          switching={setTestMode.isPending}
-          // Switched at the main till only.
-          onExit={remote.connected ? undefined : () => setTestMode.mutate(false)}
-        />
-      )}
-      <div className="app-shell">
-        <AppNav />
-        <main className="app-content">{children}</main>
       </div>
-      <ReceivedSaleToast
-        notices={receivedSales}
-        infos={infos}
-        onOpen={openReceivedSale}
-        onDismiss={dismissReceivedSaleNotice}
-        onDismissInfo={dismissInfoNotice}
-      />
-    </div>
+    </HelpProvider>
   );
 }

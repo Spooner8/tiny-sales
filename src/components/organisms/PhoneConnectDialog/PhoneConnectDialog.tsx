@@ -2,6 +2,8 @@ import { Button } from "../../atoms/Button";
 import { Modal } from "../../molecules/Modal";
 import { PhoneQrCode } from "../../molecules/PhoneQrCode";
 import { useRemoteStatus, useSharingStatusQuery, useStartSharing } from "../../../hooks/useDevices";
+import { PHONES_TOPIC } from "../../../lib/help/topics";
+import { useHelpTopic } from "../HelpDialog";
 import { formatDeviceTime } from "../../../types/devices";
 
 export interface PhoneConnectDialogProps {
@@ -11,6 +13,7 @@ export interface PhoneConnectDialogProps {
 
 /** The QR code for phones, shown at the checkout; starts the sharing if it is off. */
 export function PhoneConnectDialog({ open, onClose }: PhoneConnectDialogProps) {
+  useHelpTopic(open ? PHONES_TOPIC : null);
   const remote = useRemoteStatus();
   const { data: sharing, error } = useSharingStatusQuery(open && !remote.connected);
   const start = useStartSharing();

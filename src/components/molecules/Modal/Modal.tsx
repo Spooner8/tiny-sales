@@ -9,8 +9,8 @@ export interface ModalProps {
   title: string;
   /** Escape and the close button; a click outside doesn't close, so typed input isn't lost. */
   onClose: () => void;
-  /** "lg" for forms laid out in two columns. */
-  size?: "md" | "lg";
+  /** "lg" for forms laid out in two columns, "xl" for a window that scrolls inside (the help). */
+  size?: "md" | "lg" | "xl";
   children: ReactNode;
 }
 

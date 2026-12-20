@@ -67,6 +67,23 @@ cd src-tauri
 cargo test
 ```
 
+### User help and its screenshots
+
+The help for users lives in the GitHub wiki (`Spooner8/tiny-sales.wiki`), in English and German: `Topic.md` and `Topic-DE.md`, with a language link at the top of each page. Clone it next to this repository as `tiny-sales.wiki`.
+
+The screenshots are generated from the real frontend, so they follow the app:
+
+```sh
+npm run help:screenshots            # writes ../tiny-sales.wiki/images/*.png
+npm run help:screenshots -- <dir>   # or into another directory
+```
+
+The script starts Vite, opens the pages in Microsoft Edge (Playwright, no browser download) with a stand-in for the Tauri backend filled with made-up demo data (`scripts/screenshots/mock-backend.js`), and saves one PNG per entry of `SHOTS` in `scripts/screenshots/take-screenshots.mjs`. No database is touched. Run it after changing a screen, and add an entry (and demo data for new commands) for a new page.
+
+#### Help in the app
+
+F1 and «Mehr → Hilfe» open the German wiki pages in a window over the current page (`src/components/organisms/HelpDialog`). The pages are fetched from `raw.githubusercontent.com/wiki/Spooner8/tiny-sales` every time, so the help is always the current wiki; the last text read is kept in the browser storage for a till without internet. Markdown is rendered with `react-markdown`, which does not run HTML from the page. `src/lib/help/topics.ts` says which page and heading belongs to each screen, so F1 opens the right place; windows and panels with their own section use `useHelpTopic`. The list of pages is read from the wiki's `_Sidebar` (the part after the German flag). Note that the wiki describes the newest version, which may be newer than the installed app.
+
 ### Postal code data
 
 The places for postal codes come from [GeoNames](https://www.geonames.org/) (CC BY 4.0) and are stored in `src/data/postalCodes/<country>.json`, one file per country, loaded only when needed. `npm run postal-codes:update` downloads the current data and rewrites these files. It leaves out French CEDEX codes, German codes of companies and authorities, and post office numbers such as "Bern 1". To add a country, add its code to `COUNTRIES` in `scripts/update-postal-codes.mjs` and update the README and the note under **Einstellungen → System**.

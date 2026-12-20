@@ -46,6 +46,15 @@ Every new command must be registered in `generate_handler!` in `src-tauri/src/li
 
 **Style:** match the surrounding code. Comments explain *why*, not what. Keep the README up to date when behaviour, setup, workflows or release steps change.
 
+## User help (wiki)
+
+The help for users is the GitHub wiki `Spooner8/tiny-sales.wiki`, cloned next to this repository (`../tiny-sales.wiki`), in English (`Topic.md`) and German (`Topic-DE.md`). The app shows the German pages as its help (F1 or «Mehr → Hilfe»), read online from the wiki each time (`src/lib/help/wiki.ts`), so keep page names stable and the pages plain Markdown. The pages the app jumps to, and the headings it jumps to, are listed in `src/lib/help/topics.ts`: when you rename a page or heading in the wiki, or add a screen that deserves its own section, update that file (a renamed heading only loses the jump, a renamed page breaks the link). A new window or panel with its own section registers it with `useHelpTopic`.
+
+- When a change alters what users see or do (a screen, button, workflow, setting, rule), update the affected wiki pages **in both languages** in the same piece of work. Button and menu names are written exactly as in the app.
+- The screenshots in `images/` of the wiki are generated, not taken by hand: `npm run help:screenshots` (see the README). When a screen changes, run it and keep the new images. For a new page or settings tab, add an entry to `SHOTS` in `scripts/screenshots/take-screenshots.mjs`, and demo data for new commands to `scripts/screenshots/mock-backend.js` (the script warns about commands without demo data).
+- Demo data is made up. Never use real company, customer or article data in screenshots.
+- Commit and push in the wiki repository only when the maintainer asks, as in this one. Say which wiki pages changed.
+
 ## Database migrations
 
 Read the "Database migrations" section of the README before touching the schema. In short:
