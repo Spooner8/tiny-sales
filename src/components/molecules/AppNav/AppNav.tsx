@@ -4,6 +4,7 @@ import {
   ClipboardList,
   FileText,
   FolderTree,
+  HelpCircle,
   Layers,
   LayoutTemplate,
   MessageSquareText,
@@ -21,6 +22,7 @@ import type { LinkProps } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ComponentType } from "react";
 
+import { useHelp } from "../../organisms/HelpDialog";
 import { useTheme } from "../../../hooks/useTheme";
 import { appMarkUrl } from "../../../lib/appMark";
 import { NavLink } from "../../atoms/NavLink";
@@ -75,6 +77,7 @@ export function AppNav() {
   const { data: openSales } = useOpenSalesQuery();
   const { data: company } = useCompanyProfileQuery();
   const { colorScheme } = useTheme();
+  const help = useHelp();
   const openSaleCount = (openSales ?? []).filter((sale) => sale.items.length > 0).length;
   // Overdue invoices, so reminders aren't forgotten.
   const { data: invoices } = useInvoicesQuery();
@@ -152,6 +155,11 @@ export function AppNav() {
                   }
                 />
               ))}
+              <BaseMenu.Item className="app-nav-menu-item" onClick={() => help.open()}>
+                <HelpCircle size={16} />
+                <span>Hilfe</span>
+                <kbd className="app-nav-menu-key">F1</kbd>
+              </BaseMenu.Item>
             </BaseMenu.Popup>
           </BaseMenu.Positioner>
         </BaseMenu.Portal>

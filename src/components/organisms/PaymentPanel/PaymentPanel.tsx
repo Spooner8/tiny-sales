@@ -6,7 +6,9 @@ import { Select } from "../../atoms/Select";
 import { FormField } from "../../molecules/FormField";
 import { SaleDiscountFields } from "../../molecules/SaleDiscountFields";
 import { CardPaymentDialog } from "../CardPaymentDialog";
+import { useHelpTopic } from "../HelpDialog";
 import { useCardTerminalSettingsQuery } from "../../../hooks/useCardTerminal";
+import { PAYING_TOPIC } from "../../../lib/help/topics";
 import { isCombined, paymentChoices, paymentLabel, terminalMethods } from "../../../lib/paymentChoices";
 import { breakDownChange, DENOMINATIONS, formatChf } from "../../../lib/money/change";
 import { formatPercent, parseSaleDiscount, saleDiscountCents } from "../../../lib/money/discount";
@@ -115,6 +117,7 @@ export function PaymentPanel({
   paymentName,
   discountFieldsHidden,
 }: PaymentPanelProps) {
+  useHelpTopic(PAYING_TOPIC);
   const subtotalCents = lines.reduce((sum, line) => sum + line.lineTotalCents, 0);
   const hasDiscountedLines = lines.some((line) => line.discounted);
   const { discount, error: discountError } = parseSaleDiscount(discountDraft, subtotalCents);

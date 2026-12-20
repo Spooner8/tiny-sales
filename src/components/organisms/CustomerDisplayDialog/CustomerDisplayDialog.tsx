@@ -9,6 +9,8 @@ import {
   useSharingStatusQuery,
   useStartSharing,
 } from "../../../hooks/useDevices";
+import { DISPLAY_TOPIC } from "../../../lib/help/topics";
+import { useHelpTopic } from "../HelpDialog";
 import { formatDeviceTime } from "../../../types/devices";
 
 export interface CustomerDisplayDialogProps {
@@ -21,6 +23,7 @@ export interface CustomerDisplayDialogProps {
  * works once, for a few minutes, and binds the display to this till only.
  */
 export function CustomerDisplayDialog({ open, onClose }: CustomerDisplayDialogProps) {
+  useHelpTopic(open ? DISPLAY_TOPIC : null);
   const remote = useRemoteStatus();
   // At the main till the sharing must be on; a connected computer asks the main till.
   const { data: sharing } = useSharingStatusQuery(open && !remote.connected);

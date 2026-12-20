@@ -32,6 +32,8 @@ import { customerLabel } from "../types/customer";
 import { formatOrderNumber } from "../types/customerOrder";
 import { formatInvoiceNumber } from "../types/invoice";
 import { formatReceiptNumber } from "../types/sale";
+import { useHelpTopic } from "../components/organisms/HelpDialog";
+import { RETURNS_TOPIC } from "../lib/help/topics";
 
 function isoDaysAgo(days: number): string {
   const date = new Date();
@@ -49,6 +51,8 @@ export function SalesPage() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
 
   const { data: entries, isLoading } = useSalesQuery(from, to);
+  // The details of a sale are where returns are booked.
+  useHelpTopic(selectedId !== null ? RETURNS_TOPIC : null);
   const { data: saleDetail } = useSaleQuery(selectedId);
   const { data: returns } = useSaleReturnsQuery(selectedId);
   const queryClient = useQueryClient();
