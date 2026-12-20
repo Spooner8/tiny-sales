@@ -4894,7 +4894,7 @@ dependencies = [
 
 [[package]]
 name = "tiny-sales"
-version = "0.12.2"
+version = "0.12.3"
 dependencies = [
  "axum",
  "calamine",
